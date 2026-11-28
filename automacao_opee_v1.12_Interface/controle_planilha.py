@@ -282,6 +282,7 @@ def sincronizar_concluidos_planilha(
     wb.close()
     return pintados_roxo
 
+
 def sincronizar_erros_planilha(
     caminho_planilha: Path = CAMINHO_PLANILHA_PADRAO,
     dir_erros: Path = DIR_ERROS,
@@ -329,7 +330,7 @@ def sincronizar_erros_planilha(
 
     wb.close()
     return revertidos
-    
+
 
 def reverter_projeto_branco(
     codigo_ou_pasta: str,
