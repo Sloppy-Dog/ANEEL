@@ -282,6 +282,7 @@ def sincronizar_concluidos_planilha(
     wb.close()
     return pintados_roxo
 
+
 def sincronizar_erros_planilha(
     caminho_planilha: Path = CAMINHO_PLANILHA_PADRAO,
     dir_erros: Path = DIR_ERROS,
@@ -329,3 +330,39 @@ def sincronizar_erros_planilha(
 
     wb.close()
     return revertidos
+
+
+def reverter_projeto_branco(
+    codigo_ou_pasta: str,
+    caminho_planilha: Path = CAMINHO_PLANILHA_PADRAO,
+) -> bool:
+    """
+    Desfaz o marcar_projeto_amarelo: volta o projeto para BRANCO na aba
+    'Projeto Piloto Lotes' quando a avaliação é interrompida pelo operador.
+    Só altera células AMARELAS (preserva ROXO, AZUL, VERDE, VERMELHO).
+    """
+    codigo_alvo = normalizar_codigo_projeto(codigo_ou_pasta)
+    if not codigo_alvo or not caminho_planilha.exists():
+        return False
+
+    wb = openpyxl.load_workbook(str(caminho_planilha))
+    if ABA_LOTES not in wb.sheetnames:
+        wb.close()
+        return False
+
+    ws = wb[ABA_LOTES]
+    atualizou = False
+
+    for row_idx in range(1, ws.max_row + 1):
+        cell = ws.cell(row=row_idx, column=1)
+        if normalizar_codigo_projeto(cell.value) == codigo_alvo:
+            if classificar_cor_celula(cell) == "AMARELO":
+                cell.fill = FILL_BRANCO
+                atualizou = True
+            break
+
+    if atualizou:
+        _salvar_workbook_seguro(wb, caminho_planilha)
+        print(f" [PLANILHA] '{codigo_alvo}' revertido para BRANCO (avaliação interrompida).")
+    wb.close()
+    return atualizou
