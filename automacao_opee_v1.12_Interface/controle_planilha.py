@@ -330,6 +330,7 @@ def sincronizar_erros_planilha(
     wb.close()
     return revertidos
     
+
 def reverter_projeto_branco(
     codigo_ou_pasta: str,
     caminho_planilha: Path = CAMINHO_PLANILHA_PADRAO,
