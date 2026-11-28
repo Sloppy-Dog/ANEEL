@@ -15,6 +15,8 @@ DIR_ERROS = ONEDRIVE_BASE_DIR / "04_Erros"
 
 # Histórico permanente: uma linha por código de projeto concluído.
 ARQUIVO_HISTORICO = ONEDRIVE_BASE_DIR / "projetos_baixados.txt"
+# Planilha de controle das avaliações
+ARQUIVO_PLANILHA = ONEDRIVE_BASE_DIR / "Avaliação PEE - IA e Avaliadores.xlsx"
 
 # ==============================================================================
 # 2. SESSÃO DO NAVEGADOR E TEMPLATES LOCAIS
