@@ -1,5 +1,3 @@
-import re
-import shutil
 import sys
 import threading
 import customtkinter as ctk
@@ -610,7 +608,9 @@ class OPEEPipelineApp(ctk.CTk):
                         if not (pasta / ARQUIVO_SENTINELA).exists():
                             (pasta / ARQUIVO_SENTINELA).touch()
                         if destino.exists():
+                            import shutil
                             shutil.rmtree(destino)
+                        import shutil
                         shutil.move(str(pasta), str(destino))
                         recuperados += 1
                         print(f"[ABORTAR] Pasta em análise devolvida com segurança para a fila: {pasta.name}")
@@ -622,6 +622,7 @@ class OPEEPipelineApp(ctk.CTk):
                 removidos = 0
                 for pasta in DIR_BAIXADOS.iterdir():
                     if pasta.is_dir() and not (pasta / ARQUIVO_SENTINELA).exists():
+                        import shutil
                         shutil.rmtree(pasta)
                         removidos += 1
                         print(f"[ABORTAR ATÔMICO] Download incompleto removido da fila: {pasta.name}")
@@ -632,6 +633,11 @@ class OPEEPipelineApp(ctk.CTk):
             print(f"[ERRO] Falha ao executar limpeza de abortamento: {e}")
         finally:
             self.finalizar_pipeline_ui()
+
+    def finalizar_pipeline_ui(self):
+        self.executando = False
+        self.btn_iniciar.configure(state="normal", fg_color="#2563eb")
+        self.btn_parar.configure(state="disabled")
 
 
 class ConsoleRedirector:
