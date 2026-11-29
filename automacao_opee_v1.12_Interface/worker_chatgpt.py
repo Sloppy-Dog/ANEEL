@@ -19,10 +19,10 @@ from controle_planilha import (
     reverter_projeto_branco,
 )
 from worker_copilot import (
-    LOCK_FILA_GLOBAL,
-    LOCK_UI_NAVEGACAO,
     ParadaSolicitadaError,
     inteiro_positivo,
+    lock_fila_global,
+    lock_ui_navegacao,
     obter_proximo_projeto_sincrono,
     parada_solicitada,
     recuperar_pastas_com_erro,
@@ -30,7 +30,7 @@ from worker_copilot import (
     verificar_abortamento,
 )
 
-#NOME_GPT = "AvaliaPEE_Checklist_5.6.2"
+#NOME_GPT = "AvaliaPEE_Checklist_5.6.3"
 #CHATGPT_URL = getattr(config, "CHATGPT_URL", "https://chatgpt.com/")
 BOTAO_STARTER_GPT = getattr(config, "BOTAO_STARTER_CHATGPT", "Avalie o projeto de EE em")
 PROMPT_FALLBACK_GPT = "Avalie o projeto de EE em anexo seguindo rigorosamente o checklist."
@@ -45,7 +45,7 @@ URL_DIRETA_GPT: str | None = None
 
 
 
-NOME_GPT = "AvaliaPEE_CHECKLIST5.6_v121126"
+NOME_GPT = "AvaliaPEE_Checklist_5.6.3"
 CHATGPT_URL = getattr(config, "CHATGPT_URL", "https://chatgpt.com/")
 
 
@@ -390,7 +390,7 @@ async def preparar_e_enviar_projeto_chatgpt(
     tentativa: int,
 ) -> tuple[Page, int, str]:
     """
-    Executa as etapas [1/4], [2/4] e [3/4] do ChatGPT sob LOCK_UI_NAVEGACAO
+    Executa as etapas [1/4], [2/4] e [3/4] do ChatGPT sob lock_ui_navegacao()
     para não roubar o foco das abas do Copilot enquanto elas anexam arquivos.
     """
     tag = f"[ChatGPT #{worker_id} | {pasta_projeto.name}]"
@@ -403,7 +403,7 @@ async def preparar_e_enviar_projeto_chatgpt(
     if not arquivos_para_enviar:
         raise FileNotFoundError(f"{tag} Nenhum arquivo encontrado na pasta.")
 
-    async with LOCK_UI_NAVEGACAO:
+    async with lock_ui_navegacao():
         suff = f" (tentativa {tentativa}/{MAX_TENTATIVAS_POR_PROJETO})" if tentativa > 1 else ""
         print(f"[ChatGPT #{worker_id}] Abrindo nova aba de auditoria para '{pasta_projeto.name}'{suff}...")
         page = await context.new_page()
@@ -570,7 +570,7 @@ async def executar_pool_chatgpt_async(
     print(f"\n[POOL CHATGPT] {len(pendentes)} projeto(s) na fila | Iniciando {num_efetivo} agente(s) ChatGPT...")
 
     resultados = {"sucessos": 0, "falhas": 0}
-    lock_fila = lock_fila_externo or LOCK_FILA_GLOBAL
+    lock_fila = lock_fila_externo or lock_fila_global()
 
     if context_externo is not None:
         tarefas = [

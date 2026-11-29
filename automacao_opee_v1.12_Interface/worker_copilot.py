@@ -19,7 +19,7 @@ from config import (
     inicializar_pastas,
 )
 
-NOME_AGENTE = getattr(config, "NOME_AGENTE_COPILOT", "AvaliaPEE_CHECKLIST5.6.2_1811")
+NOME_AGENTE = getattr(config, "NOME_AGENTE_COPILOT", "AvaliaPEEChecklist_5.63_281126")
 COPILOT_URL = getattr(config, "COPILOT_URL", "https://copilot.cloud.microsoft/")
 
 PROMPT_ANALISE = "Analise os arquivos anexados e execute suas instruções"
@@ -32,9 +32,34 @@ PARAR_NO_PRIMEIRO_ERRO = bool(getattr(config, "PARAR_NO_PRIMEIRO_ERRO", True))
 # (1 .docx + 1 .json = 2 arquivos). Se salvar menos que isso, lança erro e NÃO dá falso positivo!
 QTD_MINIMA_ARQUIVOS_RETORNO = 2
 
-# Locks globais compartilháveis entre workers (Copilot e ChatGPT)
-LOCK_FILA_GLOBAL = asyncio.Lock()
-LOCK_UI_NAVEGACAO = asyncio.Lock()
+# Locks compartilhados entre workers (Copilot e ChatGPT).
+# Um asyncio.Lock fica preso ao event loop em que foi usado pela primeira vez.
+# Cada execução (asyncio.run) cria um loop NOVO; por isso a interface, que roda
+# o pipeline várias vezes no mesmo processo, recebia o erro
+# "Lock ... is bound to a different event loop" a partir da 2ª execução.
+# Solução: criar um lock novo para cada event loop.
+_LOCKS_POR_LOOP: dict[str, tuple[asyncio.AbstractEventLoop, asyncio.Lock]] = {}
+
+
+def _lock_do_loop_atual(nome: str) -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    registro = _LOCKS_POR_LOOP.get(nome)
+    if registro is None or registro[0] is not loop:
+        registro = (loop, asyncio.Lock())
+        _LOCKS_POR_LOOP[nome] = registro
+    return registro[1]
+
+
+def lock_fila_global() -> asyncio.Lock:
+    """Lock da fila 01_Baixados_OPEE, válido para o event loop em execução."""
+    return _lock_do_loop_atual("fila")
+
+
+def lock_ui_navegacao() -> asyncio.Lock:
+    """Lock da navegação na interface do navegador, válido para o event loop em execução."""
+    return _lock_do_loop_atual("ui_navegacao")
+
+
 URL_DIRETA_AGENTE: str | None = None
 
 # Sinal de parada compartilhado por TODOS os agentes (Copilot e ChatGPT).
@@ -872,7 +897,7 @@ async def aguardar_e_baixar_arquivos(page: Page, pasta_projeto: Path, qtd_links_
         verificar_abortamento()
         await page.wait_for_timeout(2000)
 
-    async with LOCK_UI_NAVEGACAO:
+    async with lock_ui_navegacao():
         try:
             await page.bring_to_front()
         except Exception:
@@ -1009,7 +1034,7 @@ async def preparar_e_enviar_projeto_copilot(
     if not arquivos_para_enviar:
         raise FileNotFoundError(f"{tag} Nenhum arquivo encontrado na pasta.")
 
-    async with LOCK_UI_NAVEGACAO:
+    async with lock_ui_navegacao():
         suff = f" (tentativa {tentativa}/{MAX_TENTATIVAS_POR_PROJETO})" if tentativa > 1 else ""
         print(f"[Copilot #{worker_id}] Abrindo nova aba de auditoria para '{pasta_projeto.name}'{suff}...")
         page = await context.new_page()
@@ -1172,7 +1197,7 @@ async def executar_pool_copilot_async(
     print(f"\n[POOL COPILOT] {len(pendentes)} projeto(s) na fila | Iniciando {num_efetivo} agente(s) Copilot...")
 
     resultados = {"sucessos": 0, "falhas": 0}
-    lock_fila = lock_fila_externo or LOCK_FILA_GLOBAL
+    lock_fila = lock_fila_externo or lock_fila_global()
 
     if context_externo is not None:
         tarefas = [
