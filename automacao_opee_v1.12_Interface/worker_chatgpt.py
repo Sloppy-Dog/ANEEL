@@ -30,7 +30,7 @@ from worker_copilot import (
     verificar_abortamento,
 )
 
-#NOME_GPT = "AvaliaPEE_Checklist_5.6.2"
+#NOME_GPT = "AvaliaPEE_Checklist_5.6.3"
 #CHATGPT_URL = getattr(config, "CHATGPT_URL", "https://chatgpt.com/")
 BOTAO_STARTER_GPT = getattr(config, "BOTAO_STARTER_CHATGPT", "Avalie o projeto de EE em")
 PROMPT_FALLBACK_GPT = "Avalie o projeto de EE em anexo seguindo rigorosamente o checklist."
