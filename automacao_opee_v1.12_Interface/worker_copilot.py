@@ -19,7 +19,7 @@ from config import (
     inicializar_pastas,
 )
 
-NOME_AGENTE = getattr(config, "NOME_AGENTE_COPILOT", "AvaliaPEE_CHECKLIST5.6.2_1811")
+NOME_AGENTE = getattr(config, "NOME_AGENTE_COPILOT", "AvaliaPEEChecklist_5.63_281126")
 COPILOT_URL = getattr(config, "COPILOT_URL", "https://copilot.cloud.microsoft/")
 
 PROMPT_ANALISE = "Analise os arquivos anexados e execute suas instruções"

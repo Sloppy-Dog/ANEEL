@@ -45,7 +45,7 @@ URL_DIRETA_GPT: str | None = None
 
 
 
-NOME_GPT = "AvaliaPEE_CHECKLIST5.6_v121126"
+NOME_GPT = "AvaliaPEE_Checklist_5.6.3"
 CHATGPT_URL = getattr(config, "CHATGPT_URL", "https://chatgpt.com/")
 
 

@@ -30,7 +30,7 @@ TEMPLATES_DIR = PROJECT_ROOT / "templates"
 # ==============================================================================
 OPEE_URL = "https://siase.aneel.gov.br/webOpee/"
 COPILOT_AGENT_URL = "https://copilot.cloud.microsoft/chat?fromcode=cmmlf487uwy&es=Click&redirfrom=cosmicRingCookie"
-NOME_AGENTE_COPILOT = "AvaliaPEE_CHECKLIST5.6.2_1811"
+NOME_AGENTE_COPILOT = "AvaliaPEEChecklist_5.63_281126"
 
 # Tempo máximo (em minutos) aguardando o Copilot ou o ChatGPT terminar a análise
 # de um projeto e gerar os arquivos .docx e .json. Vale para os dois workers.
