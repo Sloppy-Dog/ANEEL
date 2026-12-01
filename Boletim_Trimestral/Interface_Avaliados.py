@@ -36,7 +36,8 @@ EXPLICACAO = (
     "piloto (avaliação inicial, com valor previsto) para a aba Pilotos.\n"
     "   •  Despachos – lê número, data, processo, proponente e valor reconhecido de cada projeto e confere "
     "com a NT do mesmo código de projeto: valor, código e distribuidora. O que não bater aparece na aba "
-    "Divergências e fica destacado em vermelho.\n"
+    "Divergências e fica destacado em vermelho. Projeto aprovado parcialmente ou reprovado fica como "
+    "\"Aguardando manifestação da distribuidora\" (o Despacho só sai depois da NT de revisão).\n"
     "Os nomes padronizados de distribuidoras e tipologias ficam no arquivo Equivalencias_Avaliados.xlsx, "
     "que você pode editar quando uma distribuidora mudar de nome."
 )

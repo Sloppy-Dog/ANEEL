@@ -337,9 +337,15 @@ A conferência verifica:
   nenhuma NT correspondente;
 - **Processo**: o processo citado no Despacho é diferente do processo da NT.
 
-O resultado aparece na coluna **Conferência com Despacho**: `OK`, `Sem Despacho` ou o
-problema encontrado. As linhas com divergência ficam em **vermelho**, e as linhas sem
-Despacho em **cinza**. É comum a NT sair antes do Despacho.
+**Aprovado parcialmente ou reprovado.** Só é emitido Despacho para projeto aprovado. Quando
+o parecer da avaliação é *Aprovado parcialmente* ou *Reprovado*, a distribuidora se
+manifesta, sai uma NT de revisão, que vai para a aba Revisões, e só então um novo Despacho,
+que é conferido com essa NT de revisão. Por isso, esse projeto entra na aba de avaliados
+com **"Aguardando manifestação da distribuidora"** no campo Despacho, sem divergência.
+
+O resultado aparece na coluna **Conferência com Despacho**: `OK`, `Sem Despacho`,
+`Aguardando manifestação` ou o problema encontrado. As linhas com divergência ficam em **vermelho**, e as linhas sem
+Despacho ou aguardando manifestação em **cinza**. É comum a NT sair antes do Despacho.
 
 ### Saída: `Projetos_Avaliados_<Mes>_<Ano>.xlsx`
 

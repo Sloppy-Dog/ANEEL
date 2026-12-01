@@ -51,6 +51,10 @@ MESES_SEM_ACENTO = {"janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4, "maio"
 
 TIPO_AVALIACAO, TIPO_REVISAO, TIPO_PILOTO = "Avaliação final", "Revisão", "Piloto"
 SEM_DESPACHO = "Pendente"
+AGUARDANDO = "Aguardando manifestação da distribuidora"
+# Despacho só sai para projeto aprovado. Aprovado parcialmente ou reprovado espera a manifestação
+# da distribuidora, uma NT de revisão e, depois, um novo Despacho.
+PARECERES_SEM_DESPACHO = ("Aprovado parcialmente", "Reprovado")
 TRACO = "–"
 TOLERANCIA = 0.01  # diferença máxima aceita entre valores, em R$
 
@@ -660,7 +664,10 @@ def conferir(nts: list[NotaTecnica], despachos: list[Despacho], eq: Equivalencia
         for p in nt.projetos:
             cands = por_codigo.get(p.codigo, [])
             if not cands:
-                ligacao[(id(nt), p.codigo)] = (SEM_DESPACHO, "Sem Despacho")
+                if p.parecer in PARECERES_SEM_DESPACHO:
+                    ligacao[(id(nt), p.codigo)] = (AGUARDANDO, "Aguardando manifestação")
+                else:
+                    ligacao[(id(nt), p.codigo)] = (SEM_DESPACHO, "Sem Despacho")
                 continue
             # vários despachos com o mesmo código: prefere o do mesmo processo, depois o mais recente
             cands = sorted(cands, key=lambda d: (nt.processo in d.processos, d.data or date.min),
@@ -766,7 +773,7 @@ def escreve_tabela(ws, colunas, larguras, linhas, formatos, linha_ini=1, destaqu
         for j, v in enumerate(valores, 1):
             c = ws.cell(r, j, v)
             c.border = BORDA
-            c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=j == len(valores))
+            c.alignment = CENTRO
             if formatos[j - 1] and isinstance(v, (int, float)) or (formatos[j - 1] and isinstance(v, str) and v.startswith("=")):
                 c.number_format = formatos[j - 1]
             if isinstance(v, date):
@@ -785,7 +792,8 @@ def cor_situacao(sit) -> PatternFill | None:
     """Cinza: ainda sem Despacho (normal). Vermelho: divergência ou aviso."""
     if sit in ("", "OK"):
         return None
-    return CINZA_CLARO if sit in ("Sem Despacho", "Sem NT correspondente") else VERMELHO_CLARO
+    return CINZA_CLARO if sit in ("Sem Despacho", "Sem NT correspondente", "Aguardando manifestação") \
+        else VERMELHO_CLARO
 
 
 def valor_ou_traco(v):
@@ -807,7 +815,7 @@ def gerar_planilha(destino: Path, nts, despachos, ligacao, divs, eq, mes_padrao,
             "Tipologia", "Energia Economizada (Mwh)", "Demanda Retirada (kw)", "Valor Aprovado",
             "Custo de Energia Evitada (R$/MWh/ano)", "Nº do Processo", "RCB", "Parecer", "Analista",
             "Nº SEI", "Conferência com Despacho"]
-    larg = [18, 16, 20.5, 29.7, 23, 29.7, 20, 20, 20, 25, 24, 9, 22, 34, 12, 34]
+    larg = [18, 24, 20.5, 29.7, 23, 29.7, 20, 20, 20, 25, 24, 9, 22, 34, 12, 34]
     fmts = [None, None, None, None, None, None, FMT_NUM, FMT_NUM, FMT_REAL, FMT_NUM, None, FMT_NUM,
             None, None, None, None]
     avaliacoes = [n for n in nts if n.tipo == TIPO_AVALIACAO]
@@ -848,7 +856,7 @@ def gerar_planilha(destino: Path, nts, despachos, ligacao, divs, eq, mes_padrao,
     k = r + len(cont) + 1
     ws.cell(k, 1, "Total Geral").font = Font(bold=True)
     ws.cell(k, 2, len(linhas)).font = Font(bold=True)
-    n_desp = len({l[1] for l in linhas if l[1] != SEM_DESPACHO})
+    n_desp = len({l[1] for l in linhas if l[1] not in (SEM_DESPACHO, AGUARDANDO)})
     ws.cell(r, 4, f"{n_desp} Despachos")
     ws.cell(r + 1, 4, f"{len(avaliacoes)} Notas Técnicas")
     ws.cell(r + 2, 4, f"{len(linhas)} Projetos")
@@ -864,7 +872,7 @@ def gerar_planilha(destino: Path, nts, despachos, ligacao, divs, eq, mes_padrao,
             lin_r.append([nt.rotulo, mes_de(nt, mes_padrao), p.codigo, nt.distribuidora, p.valor,
                           int(desp) if str(desp).isdigit() else desp, nt.processo, p.parecer,
                           nt.analista, nt.sei, sit])
-    escreve_tabela(wr, cols_r, [16, 18, 23, 26, 20, 14, 24, 22, 34, 12, 34], lin_r,
+    escreve_tabela(wr, cols_r, [16, 18, 23, 26, 20, 24, 24, 22, 34, 12, 34], lin_r,
                    [None, None, None, None, FMT_REAL] + [None] * 6, destaque=lambda v: cor_situacao(v[-1]))
     soma_simples(wr, len(lin_r), "E")
 
@@ -925,7 +933,9 @@ def gerar_planilha(destino: Path, nts, despachos, ligacao, divs, eq, mes_padrao,
         ("Pilotos avaliados (avaliação inicial)", len([n for n in nts if n.tipo == TIPO_PILOTO])),
         ("Valor previsto nos pilotos (R$)", sum(l[4] or 0 for l in lin_p)),
         ("Despachos lidos", len(despachos)),
-        ("Projetos sem Despacho", sum(1 for l in linhas + lin_r if l[1] == SEM_DESPACHO or l[5:6] == [SEM_DESPACHO])),
+        ("Projetos sem Despacho", sum(1 for l in linhas if l[1] == SEM_DESPACHO)
+         + sum(1 for l in lin_r if l[5] == SEM_DESPACHO)),
+        ("Projetos aguardando manifestação da distribuidora", sum(1 for l in linhas if l[1] == AGUARDANDO)),
         ("Divergências NT × Despacho", len(divs)),
     ]
     wz.append(["Indicador", "Valor"])
