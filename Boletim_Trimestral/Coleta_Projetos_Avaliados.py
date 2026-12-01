@@ -464,6 +464,12 @@ def busca(padroes: list[str], texto: str) -> str | None:
     return None
 
 
+def busca_exata(padrao: str, texto: str) -> str | None:
+    """Como busca(), mas respeitando maiúsculas (ex.: tipologia começa com letra maiúscula)."""
+    m = re.search(padrao, texto)
+    return m.group(1) if m else None
+
+
 ATE_FIM_FRASE = r"(?:(?!\.\s)[^\n]){0,70}?"
 
 # Formas de escrever energia e demanda no texto corrido. Vale a que aparece primeiro.
@@ -511,13 +517,16 @@ def dados_texto_corrido(t: str) -> dict:
     """Tipologia, energia, demanda, RCB e parecer escritos no corpo da NT."""
     tip = busca([r"classificad[ao] como\s+[\"“”']?([^\"“”',.;()]+)",
                  r"(?:na|da|de) tipologia\s+[\"“”']?([^\"“”',.;()]+)",
-                 r"tipologia\s+(?:do projeto\s+)?(?:é|foi)\s+[\"“”']?([^\"“”',.;()]+)"], t)
+                 r"tipologia\s+(?:do projeto\s+)?(?:é|foi)\s+[\"“”']?([^\"“”',.;()]+)"], t) \
+        or busca_exata(r"tipologia\s+[\"“”']?([A-ZÁÉÍÓÚÂÊÔ][^\"“”',.;()]+)", t)  # "à tipologia Comércio e Serviços"
     ben = secao_beneficios(t)
     energia = primeira(PADROES_ENERGIA, ben) or primeira(PADROES_ENERGIA, t) \
         or busca([r"(\d[\d.,]*)\s*MWh"], ben if ben is not t else "")
     demanda = primeira(PADROES_DEMANDA, ben) or primeira(PADROES_DEMANDA, t) \
         or busca([r"(\d[\d.,]*)\s*kW\b"], ben if ben is not t else "")
-    rcb = busca([r"RCB\)?\s*global" + ATE_FIM_FRASE + r"(\d+[.,]\d+)",
+    # RCB do projeto ("global"/"total"); evita o RCB de um uso final ("RCB dos Sistemas de Iluminação")
+    rcb = busca([r"RCB\)?\s*(?:global|total)" + ATE_FIM_FRASE + r"(\d+[.,]\d+)",
+                 r"RCB\)?\s*do projeto" + ATE_FIM_FRASE + r"(\d+[.,]\d+)",
                  r"rela[çc][ãa]o custo[- ]benef[íi]cio" + ATE_FIM_FRASE + r"(\d+[.,]\d+)"], t)
     par = conceito_final(t)
     return {"tipologia": (tip or "").strip(), "energia": num(energia), "demanda": num(demanda),

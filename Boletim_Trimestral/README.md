@@ -312,7 +312,9 @@ Nas NTs em **texto corrido**:
   menção entre as formas usadas pelos analistas: "economia… X MWh", "energia economizada…
   X MWh", "X MWh/ano de energia economizada", "demanda… X kW" e "X kW de redução de
   demanda". Se nenhuma aparecer, vale o primeiro valor em MWh ou kW da seção;
-- **Tipologia**: "classificada como…", "enquadra-se na tipologia…";
+- **Tipologia**: "classificada como…", "enquadra-se na tipologia…", "à tipologia…";
+- **RCB**: o RCB "global", "total" ou "do projeto". O RCB de um uso final isolado, como
+  "RCB dos Sistemas de Iluminação", é ignorado;
 - **Parecer**: o conceito final, ou seja, a última menção na seção de conclusão.
 
 O programa confere se a soma dos projetos bate com o Total da NT. Um campo não encontrado
