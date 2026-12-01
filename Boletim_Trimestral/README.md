@@ -341,7 +341,8 @@ A conferência verifica:
 o parecer da avaliação é *Aprovado parcialmente* ou *Reprovado*, a distribuidora se
 manifesta, sai uma NT de revisão, que vai para a aba Revisões, e só então um novo Despacho,
 que é conferido com essa NT de revisão. Por isso, esse projeto entra na aba de avaliados
-com **"Aguardando manifestação da distribuidora"** no campo Despacho, sem divergência.
+com o **conceito final da NT** ("Aprovado parcialmente" ou "Reprovado") no campo Despacho,
+sem divergência. O conceito final é a última menção na seção de conclusão da NT.
 
 O resultado aparece na coluna **Conferência com Despacho**: `OK`, `Sem Despacho`,
 `Aguardando manifestação` ou o problema encontrado. As linhas com divergência ficam em **vermelho**, e as linhas sem

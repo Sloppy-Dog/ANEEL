@@ -51,9 +51,9 @@ MESES_SEM_ACENTO = {"janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4, "maio"
 
 TIPO_AVALIACAO, TIPO_REVISAO, TIPO_PILOTO = "Avaliação final", "Revisão", "Piloto"
 SEM_DESPACHO = "Pendente"
-AGUARDANDO = "Aguardando manifestação da distribuidora"
 # Despacho só sai para projeto aprovado. Aprovado parcialmente ou reprovado espera a manifestação
-# da distribuidora, uma NT de revisão e, depois, um novo Despacho.
+# da distribuidora, uma NT de revisão e, depois, um novo Despacho. Nesses casos o campo Despacho
+# recebe o conceito final da NT.
 PARECERES_SEM_DESPACHO = ("Aprovado parcialmente", "Reprovado")
 TRACO = "–"
 TOLERANCIA = 0.01  # diferença máxima aceita entre valores, em R$
@@ -405,6 +405,21 @@ def busca(padroes: list[str], texto: str) -> str | None:
 ATE_FIM_FRASE = r"(?:(?!\.\s)[^\n]){0,70}?"
 
 
+RE_CONCEITO = re.compile(
+    r"(?:deve ser|deve receber o conceito de|conceito(?: de)?|recomenda[çc][ãa]o final [ée] de|"
+    r"projetos? foi|podendo ser considerados?)\s+[\"“”']?"
+    r"(aprovad[oa]s?(?:\s+(?:totalmente|parcialmente))?|reprovad[oa]s?)", re.IGNORECASE)
+
+
+def conceito_final(t: str) -> str:
+    """Conceito final da NT: a última menção na seção de conclusão (ou no texto todo, se não houver).
+    Na NT de revisão, o conceito antigo citado nos fatos é ignorado."""
+    k = sem_acento(t)
+    ini = max(k.rfind("da conclusao"), k.rfind("parecer conclusivo"))
+    achados = RE_CONCEITO.findall(t[ini:] if ini > 0 else t) or RE_CONCEITO.findall(t)
+    return parecer_padrao(achados[-1]) if achados else ""
+
+
 def dados_texto_corrido(t: str) -> dict:
     """Tipologia, energia, demanda, RCB e parecer escritos no corpo da NT."""
     tip = busca([r"classificad[ao] como\s+[\"“”']?([^\"“”',.;()]+)",
@@ -414,9 +429,7 @@ def dados_texto_corrido(t: str) -> dict:
     demanda = busca([r"demanda" + ATE_FIM_FRASE + r"(\d[\d.,]*)\s*kW\b"], t)
     rcb = busca([r"RCB\)?\s*global" + ATE_FIM_FRASE + r"(\d+[.,]\d+)",
                  r"rela[çc][ãa]o custo[- ]benef[íi]cio" + ATE_FIM_FRASE + r"(\d+[.,]\d+)"], t)
-    par = busca([r"deve ser\s+(aprovado(?:\s+(?:totalmente|parcialmente))?|reprovado)",
-                 r"conceito\s+(?:de\s+)?[\"“”']?(aprovado(?: parcialmente)?|reprovado)",
-                 r"recomenda[çc][ãa]o final [ée] de\s+(aprovado(?: parcialmente)?|reprovado)"], t)
+    par = conceito_final(t)
     return {"tipologia": (tip or "").strip(), "energia": num(energia), "demanda": num(demanda),
             "rcb": num(rcb), "parecer": parecer_padrao(par or "")}
 
@@ -498,7 +511,9 @@ def ler_nota_tecnica(caminho: Path, eq: Equivalencias) -> NotaTecnica:
         return nt
 
     if resumo:
+        geral = conceito_final(t)
         for c, p in resumo.items():
+            p.parecer = p.parecer or geral
             if c in valores:
                 p.valor, p.glosado = valores[c]
             nt.projetos.append(p)
@@ -531,10 +546,9 @@ def ler_nota_tecnica(caminho: Path, eq: Equivalencias) -> NotaTecnica:
                    r"recomenda-se o reconhecimento do valor" + ATE_FIM_FRASE + r"R\$\s*([\d.,]+)"], t)
         nt.projetos[0].valor = num(v)
     if nt.tipo == TIPO_REVISAO:
-        par = busca([r"conceito\s+(?:de\s+)?[\"“”']?(aprovado(?: parcialmente)?|reprovado)[\"“”']?\s*\.?\s*\d*\.?\s*(?:Ademais|$)",
-                     r"sendo-lhe atribu[íi]do o conceito\s+[\"“”']?(aprovado(?: parcialmente)?|reprovado)"], t)
+        par = conceito_final(t)
         for p in nt.projetos:
-            p.parecer = parecer_padrao(par) if par else (p.parecer or "")
+            p.parecer = par or p.parecer or ""
 
     # conferências internas da NT
     if total is not None and len(nt.projetos) > 1:
@@ -665,7 +679,7 @@ def conferir(nts: list[NotaTecnica], despachos: list[Despacho], eq: Equivalencia
             cands = por_codigo.get(p.codigo, [])
             if not cands:
                 if p.parecer in PARECERES_SEM_DESPACHO:
-                    ligacao[(id(nt), p.codigo)] = (AGUARDANDO, "Aguardando manifestação")
+                    ligacao[(id(nt), p.codigo)] = (p.parecer, "Aguardando manifestação")
                 else:
                     ligacao[(id(nt), p.codigo)] = (SEM_DESPACHO, "Sem Despacho")
                 continue
@@ -856,7 +870,7 @@ def gerar_planilha(destino: Path, nts, despachos, ligacao, divs, eq, mes_padrao,
     k = r + len(cont) + 1
     ws.cell(k, 1, "Total Geral").font = Font(bold=True)
     ws.cell(k, 2, len(linhas)).font = Font(bold=True)
-    n_desp = len({l[1] for l in linhas if l[1] not in (SEM_DESPACHO, AGUARDANDO)})
+    n_desp = len({l[1] for l in linhas if l[1] not in (SEM_DESPACHO,) + PARECERES_SEM_DESPACHO})
     ws.cell(r, 4, f"{n_desp} Despachos")
     ws.cell(r + 1, 4, f"{len(avaliacoes)} Notas Técnicas")
     ws.cell(r + 2, 4, f"{len(linhas)} Projetos")
@@ -935,7 +949,8 @@ def gerar_planilha(destino: Path, nts, despachos, ligacao, divs, eq, mes_padrao,
         ("Despachos lidos", len(despachos)),
         ("Projetos sem Despacho", sum(1 for l in linhas if l[1] == SEM_DESPACHO)
          + sum(1 for l in lin_r if l[5] == SEM_DESPACHO)),
-        ("Projetos aguardando manifestação da distribuidora", sum(1 for l in linhas if l[1] == AGUARDANDO)),
+        ("Aprovados parcialmente ou reprovados (aguardando manifestação)",
+         sum(1 for l in linhas if l[1] in PARECERES_SEM_DESPACHO)),
         ("Divergências NT × Despacho", len(divs)),
     ]
     wz.append(["Indicador", "Valor"])
