@@ -24,7 +24,7 @@ from tkinter import filedialog, messagebox, ttk
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from Coleta_Projetos_Avaliados import (  # noqa: E402
-    ARQ_EQUIVALENCIAS, carregar_equivalencias, fmt_real, processar)
+    ARQ_EQUIVALENCIAS, ErroDeEntrada, SemDespachos, carregar_equivalencias, fmt_real, processar)
 
 TITULO = "Projetos Avaliados – Notas Técnicas e Despachos"
 
@@ -204,15 +204,12 @@ class InterfaceAvaliados(tk.Tk):
             self.lbl_status.configure(text="Tudo pronto. Clique em “Gerar planilha”.")
 
     # ------------------------------------------------------------ execução
-    def _gerar(self) -> None:
+    def _gerar(self, permitir_sem_despachos: bool = False) -> None:
         nt = Path(self.var_nt.get().strip())
         desp = Path(self.var_desp.get().strip())
         saida = self.var_saida.get().strip()
         saida = Path(saida) if saida else nt.parent
-        if nt.resolve() == desp.resolve():
-            messagebox.showwarning(TITULO, "As pastas de Notas Técnicas e de Despachos são a mesma. "
-                                           "Escolha pastas diferentes.", parent=self)
-            return
+        self._ultimo_pedido = permitir_sem_despachos
 
         self._rodando = True
         self.btn_gerar.configure(state="disabled")
@@ -227,7 +224,8 @@ class InterfaceAvaliados(tk.Tk):
 
         def trabalho():
             try:
-                r = processar(nt, desp, saida, progresso=progresso)
+                r = processar(nt, desp, saida, progresso=progresso,
+                              permitir_sem_despachos=permitir_sem_despachos)
                 self.after(0, self._concluido, r, None)
             except Exception as e:
                 self.after(0, self._concluido, None, e)
@@ -236,16 +234,29 @@ class InterfaceAvaliados(tk.Tk):
 
     def _progresso(self, i: int, n: int, nome: str) -> None:
         self.barra.configure(maximum=n, value=i)
-        self.lbl_status.configure(text=f"Lendo {i} de {n}: {nome[:80]}")
+        acao = "Verificando" if nome.startswith("verificando ") else "Lendo"
+        self.lbl_status.configure(text=f"{acao} {i} de {n}: {nome.removeprefix('verificando ')[:80]}")
 
     def _concluido(self, r: dict | None, erro: Exception | None) -> None:
         self._rodando = False
         self.barra.grid_remove()
         self._atualiza_botao()
+        if isinstance(erro, SemDespachos):
+            self._escreve([("Atenção\n", "alerta"), (f"{erro}\n", None)])
+            if messagebox.askyesno(TITULO, f"{erro}\n\nDeseja gerar a planilha mesmo assim?",
+                                   icon="warning", parent=self):
+                self._gerar(permitir_sem_despachos=True)
+            else:
+                self.lbl_status.configure(text="Escolha a pasta de Despachos e clique em “Gerar planilha”.")
+            return
         if erro:
             self.lbl_status.configure(text="Não foi possível gerar a planilha.")
-            self._escreve([("Erro\n", "erro"), (f"{erro}\n", None)])
-            messagebox.showerror(TITULO, str(erro), parent=self)
+            if isinstance(erro, ErroDeEntrada):  # pasta ou arquivo errado: explicação para o usuário
+                self._escreve([("Verifique as pastas escolhidas\n", "erro"), (f"{erro}\n", None)])
+                messagebox.showwarning(TITULO, str(erro), parent=self)
+            else:  # erro inesperado
+                self._escreve([("Erro inesperado\n", "erro"), (f"{type(erro).__name__}: {erro}\n", None)])
+                messagebox.showerror(TITULO, f"Erro inesperado:\n{type(erro).__name__}: {erro}", parent=self)
             return
 
         self.ultimo_arquivo = r["arquivo"]
@@ -269,7 +280,7 @@ class InterfaceAvaliados(tk.Tk):
             for doc, a in r["avisos"]:
                 partes.append((f"   • {doc}: {a}\n", "alerta"))
             for e in r["erros"]:
-                partes.append((f"   • {e[0]}: {e[-1]}\n", "erro"))
+                partes.append((f"   • {e[0]}: {e[-1]}\n", "erro" if e[2] == "Erro" else "alerta"))
             for t in r["tipologias_nao_reconhecidas"]:
                 partes.append((f"   • Tipologia não reconhecida: \"{t}\"\n", "alerta"))
         partes.append(("\nArquivo gerado\n", "titulo"))

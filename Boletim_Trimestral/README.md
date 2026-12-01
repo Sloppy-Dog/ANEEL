@@ -25,23 +25,21 @@ A pasta tem três programas. Os dois primeiros são usados em sequência:
 | `Interface_Avaliados.py` | Interface gráfica de projetos avaliados |
 | `Coleta_Projetos_Avaliados.py` | Leitura das NTs e dos Despachos e montagem da planilha. Também pode ser usado pela linha de comando |
 | `Equivalencias_Avaliados.xlsx` | Tabela editável de nomes padronizados de distribuidoras e de tipologias |
+| `requirements.txt` | Bibliotecas Python necessárias (`pip install -r requirements.txt`) |
 
 ## Requisitos
 
-- Python 3.9 ou superior, com o `tkinter`. No Windows, o `tkinter` já vem no instalador
-  oficial do Python.
-- Bibliotecas `pandas` e `openpyxl`:
+- **Python 3.9 ou superior**, com o `tkinter`. No Windows, instale pelo site oficial
+  (python.org) e marque a opção **"Add Python to PATH"**. O `tkinter` já vem junto.
+- As bibliotecas estão listadas em **`requirements.txt`**: `pandas`, `openpyxl` e
+  `pdfplumber`. Para instalar tudo de uma vez, abra o terminal nesta pasta e rode:
 
 ```bash
-pip install pandas openpyxl
+python -m pip install -r requirements.txt
 ```
 
-- Para os projetos avaliados, também a biblioteca `pdfplumber`, que lê os PDFs. O atalho
-  `Projetos Avaliados.bat` instala sozinho se ela faltar:
-
-```bash
-pip install pdfplumber
-```
+O atalho `Projetos Avaliados.bat` faz essa instalação sozinho na primeira vez. Ele também
+avisa se o Python não estiver instalado.
 
 ## Coleta mensal
 
@@ -291,6 +289,24 @@ Subpastas também são lidas. Pela linha de comando:
 ```bash
 python Coleta_Projetos_Avaliados.py "C:\PEE\Novembro\NT" "C:\PEE\Novembro\Despachos" "C:\PEE\Novembro"
 ```
+
+### Verificações antes de processar
+
+Antes de ler os PDFs, o programa olha a primeira página de cada um e identifica se é
+**Nota Técnica** ("NOTA TÉCNICA Nº…") ou **Despacho** ("DESPACHO Nº…"). Assim ele detecta
+erros na escolha das pastas:
+
+| Situação | O que acontece |
+|---|---|
+| Pasta não existe ou não foi escolhida | Para e avisa |
+| A mesma pasta nos passos 1 e 2, ou uma pasta dentro da outra | Para e avisa. As subpastas também são lidas, então os documentos se misturariam |
+| Pasta de NTs sem nenhum PDF | Para e avisa |
+| Pasta de NTs sem nenhuma NT | Para, diz o que encontrou (ex.: "5 Despachos") e sugere que foi escolhida a pasta de Despachos |
+| Pasta de Despachos só com NTs | Para e sugere que foi escolhida uma pasta de NTs |
+| Pastas trocadas (NTs na pasta de Despachos e vice-versa) | Para e pede para trocar os passos 1 e 2 |
+| Pasta de Despachos vazia ou sem Despachos | **Pergunta** se quer gerar a planilha mesmo assim, sem a conferência. Na linha de comando, use `--sem-despachos` |
+| Um Despacho na pasta de NTs (ou o contrário), PDF digitalizado ou outro documento (ex.: ofício) | O arquivo é **ignorado**, e o aviso aparece na tela e na aba Controle |
+| Planilha de saída aberta no Excel | Avisa para fechar o arquivo e tentar de novo |
 
 ### O que é lido das Notas Técnicas
 

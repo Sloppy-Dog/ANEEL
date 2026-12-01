@@ -19,7 +19,9 @@ na mesma pasta deste script. Se o arquivo não existir, ele é criado com os val
 
 Uso:
     python Coleta_Projetos_Avaliados.py                              -> abre a interface gráfica
-    python Coleta_Projetos_Avaliados.py <pasta NTs> <pasta Despachos> [pasta de saída]
+    python Coleta_Projetos_Avaliados.py <pasta NTs> <pasta Despachos> [pasta de saída] [--sem-despachos]
+
+Requisitos: pip install -r requirements.txt
 """
 from __future__ import annotations
 
@@ -1099,7 +1101,11 @@ def gerar_planilha(destino: Path, nts, despachos, ligacao, divs, eq, mes_padrao,
                    [70, 12, 18, 16, 12, 10, 80], lin_c, [None] * 7,
                    destaque=lambda v: None if v[-1] in ("", "OK") else VERMELHO_CLARO)
 
-    wb.save(destino)
+    try:
+        wb.save(destino)
+    except PermissionError:
+        raise ErroDeEntrada(f"Não foi possível gravar a planilha:\n{destino}\n\n"
+                            "Ela provavelmente está aberta no Excel. Feche o arquivo e tente de novo.")
     return {"projetos": len(linhas), "avaliacoes": len(avaliacoes), "revisoes": len(lin_r),
             "pilotos": len(lin_p), "outros": len(lin_o), "despachos": len(despachos), "divergencias": divs,
             "tipologias_nao_reconhecidas": sorted(tip_nao), "valor": sum(l[8] or 0 for l in linhas)}
@@ -1139,23 +1145,128 @@ def sem_repetidos(docs: list, chave_doc, inicio_padrao: str):
     return sorted(mantidos, key=lambda d: ordem[id(d)]), repetidos
 
 
-def processar(pasta_nt: Path, pasta_desp: Path, pasta_saida: Path | None = None,
-              progresso=None) -> dict:
-    pasta_nt, pasta_desp = Path(pasta_nt), Path(pasta_desp)
+class ErroDeEntrada(Exception):
+    """Problema nas pastas ou arquivos escolhidos pelo usuário (mensagem pronta para a tela)."""
+
+
+class SemDespachos(ErroDeEntrada):
+    """A pasta de Despachos não tem nenhum Despacho. A interface pode perguntar se segue sem conferência."""
+
+
+def identificar_pdf(caminho: Path) -> str:
+    """Olha só a primeira página e diz o que o PDF é: "NT", "Despacho", "Sem texto" ou "Outro"."""
+    try:
+        with pdfplumber.open(str(caminho)) as pdf:
+            texto = limpa(pdf.pages[0].extract_text() or "") if pdf.pages else ""
+    except Exception:
+        return "Ilegível"
+    if not texto.strip():
+        return "Sem texto"
+    t = corrido(texto)
+    # o título do documento vem antes de qualquer citação a outro documento
+    nt = re.search(r"NOTA\s+T[ÉE]CNICA\s+N[º°o.]*\s*\d", t, re.IGNORECASE)
+    desp = re.search(r"DESPACHO\s+N[º°o.]*\s*\d", t, re.IGNORECASE)
+    if nt and (not desp or nt.start() < desp.start()):
+        return "NT"
+    if desp:
+        return "Despacho"
+    return "Outro"
+
+
+def _resumo_tipos(cont: Counter) -> str:
+    nomes = {"NT": "Notas Técnicas", "Despacho": "Despachos", "Sem texto": "PDFs sem texto (digitalizados)",
+             "Outro": "outros documentos", "Ilegível": "PDFs que não abrem"}
+    return ", ".join(f"{n} {nomes[k]}" for k, n in cont.most_common()) or "nenhum PDF"
+
+
+def verificar_entradas(pasta_nt: Path, pasta_desp: Path, progresso=None,
+                       permitir_sem_despachos: bool = False):
+    """Confere as pastas antes do processamento. Levanta ErroDeEntrada com explicação quando a pasta
+    está errada e devolve (PDFs de NT, PDFs de Despacho, linhas para o Controle)."""
     for p, nome in ((pasta_nt, "Notas Técnicas"), (pasta_desp, "Despachos")):
-        if not p.is_dir():
-            raise FileNotFoundError(f"A pasta de {nome} não existe:\n{p}")
-    if pdfplumber is None:
-        raise RuntimeError("A biblioteca pdfplumber não está instalada.\nInstale com:  pip install pdfplumber")
-    pasta_saida = Path(pasta_saida) if pasta_saida else pasta_nt.parent
-    pasta_saida.mkdir(parents=True, exist_ok=True)
-    eq = carregar_equivalencias()
+        if not str(p).strip() or not p.is_dir():
+            raise ErroDeEntrada(f"A pasta de {nome} não existe ou não foi escolhida:\n{p}")
+    a, b = pasta_nt.resolve(), pasta_desp.resolve()
+    if a == b:
+        raise ErroDeEntrada("A mesma pasta foi escolhida para as Notas Técnicas e para os Despachos.\n"
+                            "Separe os PDFs em duas pastas e escolha cada uma no seu passo.")
+    if a in b.parents or b in a.parents:
+        dentro, fora = ("Despachos", "Notas Técnicas") if a in b.parents else ("Notas Técnicas", "Despachos")
+        raise ErroDeEntrada(f"A pasta de {dentro} está dentro da pasta de {fora}.\n"
+                            "Como as subpastas também são lidas, os documentos se misturariam. "
+                            "Use duas pastas separadas.")
 
     arq_nt, arq_desp = listar_pdfs(pasta_nt), listar_pdfs(pasta_desp)
     if not arq_nt:
-        raise FileNotFoundError(f"Nenhum PDF encontrado na pasta de Notas Técnicas:\n{pasta_nt}")
+        raise ErroDeEntrada(f"Nenhum arquivo PDF na pasta de Notas Técnicas:\n{pasta_nt}\n\n"
+                            "Confira se escolheu a pasta certa.")
+
     total = len(arq_nt) + len(arq_desp)
-    nts, despachos, erros = [], [], []
+    tipos: dict[Path, str] = {}
+    for i, arq in enumerate(arq_nt + arq_desp, 1):
+        if progresso:
+            progresso(i, total, f"verificando {arq.name}")
+        tipos[arq] = identificar_pdf(arq)
+    c_nt = Counter(tipos[x] for x in arq_nt)
+    c_desp = Counter(tipos[x] for x in arq_desp)
+
+    if c_nt["NT"] == 0 and c_desp["Despacho"] == 0 and c_nt["Despacho"] and c_desp["NT"]:
+        raise ErroDeEntrada("As pastas parecem TROCADAS: a pasta escolhida para as Notas Técnicas tem "
+                            f"{c_nt['Despacho']} Despacho(s), e a pasta dos Despachos tem {c_desp['NT']} NT(s).\n\n"
+                            "Troque as pastas dos passos 1 e 2.")
+    if c_nt["NT"] == 0:
+        dica = ("Parece que foi escolhida a pasta de Despachos." if c_nt["Despacho"]
+                else "Confira se escolheu a pasta certa.")
+        raise ErroDeEntrada(f"Nenhuma Nota Técnica encontrada na pasta de Notas Técnicas:\n{pasta_nt}\n\n"
+                            f"Encontrado: {_resumo_tipos(c_nt)}.\n{dica}")
+    if c_desp["Despacho"] == 0:
+        if c_desp["NT"]:
+            raise ErroDeEntrada(f"A pasta de Despachos não tem nenhum Despacho:\n{pasta_desp}\n\n"
+                                f"Encontrado: {_resumo_tipos(c_desp)}.\n"
+                                "Parece que foi escolhida uma pasta de Notas Técnicas.")
+        if not permitir_sem_despachos:
+            raise SemDespachos(f"A pasta de Despachos não tem nenhum Despacho:\n{pasta_desp}\n\n"
+                               f"Encontrado: {_resumo_tipos(c_desp)}.\n"
+                               "Sem Despachos, a planilha sai sem a conferência NT × Despacho.")
+
+    # documentos na pasta errada ou não reconhecidos: ficam de fora, com aviso
+    controle, usar_nt, usar_desp = [], [], []
+    explica = {"Despacho": "Despacho na pasta de Notas Técnicas – ignorado. Mova-o para a pasta de Despachos",
+               "Sem texto": "PDF sem texto (digitalizado?) – ignorado",
+               "Outro": "Não parece ser Nota Técnica nem Despacho – ignorado",
+               "Ilegível": "O PDF não pôde ser aberto – ignorado"}
+    for arq in arq_nt:
+        if tipos[arq] == "NT":
+            usar_nt.append(arq)
+        else:
+            controle.append([arq.name, "NT", tipos[arq], "", "", 0, explica[tipos[arq]]])
+    explica["NT"] = "Nota Técnica na pasta de Despachos – ignorada. Mova-a para a pasta de Notas Técnicas"
+    explica["Despacho"] = ""
+    for arq in arq_desp:
+        if tipos[arq] == "Despacho":
+            usar_desp.append(arq)
+        else:
+            controle.append([arq.name, "Despacho", tipos[arq], "", "", 0, explica[tipos[arq]]])
+    return usar_nt, usar_desp, controle
+
+
+def processar(pasta_nt: Path, pasta_desp: Path, pasta_saida: Path | None = None,
+              progresso=None, permitir_sem_despachos: bool = False) -> dict:
+    if pdfplumber is None:
+        raise ErroDeEntrada("A biblioteca pdfplumber não está instalada.\n"
+                            "Instale com:  pip install -r requirements.txt")
+    pasta_nt, pasta_desp = Path(pasta_nt), Path(pasta_desp)
+    arq_nt, arq_desp, erros = verificar_entradas(pasta_nt, pasta_desp, progresso, permitir_sem_despachos)
+
+    pasta_saida = Path(pasta_saida) if pasta_saida else pasta_nt.parent
+    try:
+        pasta_saida.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise ErroDeEntrada(f"Não foi possível usar a pasta de saída:\n{pasta_saida}\n\n{e}")
+    eq = carregar_equivalencias()
+
+    total = len(arq_nt) + len(arq_desp)
+    nts, despachos = [], []
     for i, a in enumerate(arq_nt, 1):
         if progresso:
             progresso(i, total, a.name)
@@ -1215,8 +1326,17 @@ def main(argv: list[str]) -> int:
     if len(argv) < 3:
         print(__doc__)
         return 1
-    r = processar(Path(argv[1]), Path(argv[2]), Path(argv[3]) if len(argv) > 3 else None,
-                  progresso=lambda i, n, a: print(f"  [{i}/{n}] {a}"))
+    sem_desp = "--sem-despachos" in argv
+    args = [x for x in argv[1:] if x != "--sem-despachos"]
+    try:
+        r = processar(Path(args[0]), Path(args[1]), Path(args[2]) if len(args) > 2 else None,
+                      progresso=lambda i, n, a: print(f"  [{i}/{n}] {a}"), permitir_sem_despachos=sem_desp)
+    except SemDespachos as e:
+        print(f"\nATENÇÃO: {e}\nPara gerar mesmo assim, acrescente --sem-despachos ao comando.")
+        return 2
+    except ErroDeEntrada as e:
+        print(f"\nERRO: {e}")
+        return 2
     print(f"\nConcluído – {r['periodo']}")
     print(f"  Avaliações: {r['avaliacoes']} NTs, {r['projetos']} projetos, R$ {fmt_real(r['valor'])}")
     print(f"  Revisões: {r['revisoes']}   Pilotos: {r['pilotos']}   Outros: {r['outros']}   Despachos: {r['despachos']}")
@@ -1225,6 +1345,8 @@ def main(argv: list[str]) -> int:
         print(f"    - {x.tipo}: {x.documento} {x.codigo} – NT {x.na_nt} | Despacho {x.no_despacho} – {x.descricao}")
     for doc, a in r["avisos"]:
         print(f"  Aviso {doc}: {a}")
+    for e in r["erros"]:
+        print(f"  Aviso {e[0]}: {e[-1]}")
     print(f"\nArquivo gerado: {r['arquivo']}")
     return 0
 

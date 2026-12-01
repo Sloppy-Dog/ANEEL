@@ -1,0 +1,9 @@
+# Bibliotecas usadas pelos programas desta pasta (Python 3.9 ou superior).
+# Instalação:  python -m pip install -r requirements.txt
+#
+# pandas e openpyxl: leitura e gravação das planilhas Excel (todos os programas)
+# pdfplumber: leitura do texto e das tabelas dos PDFs (Projetos Avaliados)
+# O tkinter, usado nas interfaces, já vem com o instalador oficial do Python para Windows.
+pandas>=1.5
+openpyxl>=3.1
+pdfplumber>=0.10
