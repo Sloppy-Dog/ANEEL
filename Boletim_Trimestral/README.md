@@ -21,7 +21,7 @@ A pasta tem três programas. Os dois primeiros são usados em sequência:
 | `Consolidacao Trimestral.bat` | Abre a interface da consolidação trimestral no Windows (dois cliques) |
 | `Interface_Trimestre.py` | Interface gráfica da consolidação trimestral |
 | `Consolida_Trimestre.py` | Processamento da consolidação trimestral. Também pode ser usado pela linha de comando |
-| `Projetos Avaliados.bat` | Abre a interface de projetos avaliados no Windows (dois cliques). Instala o `pdfplumber` se faltar |
+| `Projetos Avaliados.bat` | Abre a interface de projetos avaliados no Windows (dois cliques) |
 | `Interface_Avaliados.py` | Interface gráfica de projetos avaliados |
 | `Coleta_Projetos_Avaliados.py` | Leitura das NTs e dos Despachos e montagem da planilha. Também pode ser usado pela linha de comando |
 | `Equivalencias_Avaliados.xlsx` | Tabela editável de nomes padronizados de distribuidoras e de tipologias |
@@ -38,8 +38,9 @@ A pasta tem três programas. Os dois primeiros são usados em sequência:
 python -m pip install -r requirements.txt
 ```
 
-O atalho `Projetos Avaliados.bat` faz essa instalação sozinho na primeira vez. Ele também
-avisa se o Python não estiver instalado.
+Os três atalhos `.bat` fazem essa instalação sozinhos na primeira vez: `Boletim Trimestral.bat`,
+`Consolidacao Trimestral.bat` e `Projetos Avaliados.bat`. Eles também avisam se o Python
+não estiver instalado.
 
 ## Coleta mensal
 
