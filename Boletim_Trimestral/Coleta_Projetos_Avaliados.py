@@ -61,22 +61,31 @@ TOLERANCIA = 0.01  # diferença máxima aceita entre valores, em R$
 # ------------------------------------------------------------------ equivalências (valores iniciais)
 # Código do agente = os 5 dígitos do código do projeto (PE-00037-0032/2018 -> 00037).
 DISTRIBUIDORAS_INICIAIS = [
-    ("00026", "Energisa AC", "Energisa Acre"),
-    ("00032", "Energisa TO", "Energisa Tocantins"),
+    ("00026", "Energisa AC", "Energisa Acre; EAC"),
+    ("00032", "Energisa TO", "Energisa Tocantins; ETO"),
     ("00037", "Equatorial MA", "CEMAR; Equatorial Maranhão"),
     ("00039", "ENEL CE", "Enel Ceará; ENEL-CE; COELCE; Companhia Energética do Ceará"),
     ("00044", "Equatorial AL", "CEAL; Equatorial Alagoas"),
     ("00063", "CPFL Paulista", "Companhia Paulista de Força e Luz"),
     ("00069", "CPFL Santa Cruz", "CPFL Jaguari; Companhia Jaguari de Energia"),
     ("00070", "CPFL Mococa", "Companhia Luz e Força de Mococa"),
+    ("00071", "CPFL Leste Paulista", "Companhia Leste Paulista de Energia"),
+    ("00072", "CPFL Santa Cruz", "Companhia Luz e Força Santa Cruz"),
+    ("00073", "CPFL Sul Paulista", "Companhia Sul Paulista de Energia"),
     ("00371", "Equatorial PA", "CELPA; Equatorial Pará"),
+    ("00380", "EDP ES", "EDP Espírito Santo; ESCELSA; EDP Espírito Santo Distribuição de Energia"),
     ("00382", "Light", "Light Serviços de Eletricidade; Light S.A"),
     ("00390", "ENEL-D SP", "ENEL SP; ENEL-SP; Enel Distribuição São Paulo; Eletropaulo"),
-    ("00396", "RGE SUL", "RGE; RGE Sul Distribuidora"),
+    ("00396", "RGE SUL", "RGE Sul Distribuidora"),
+    ("00397", "RGE", "Rio Grande Energia"),
     ("00399", "HIDROPAN", "Hidroelétrica Panambi"),
     ("00404", "Energisa MS", "Energisa Mato Grosso do Sul"),
+    ("00405", "Energisa MT", "EMT; Energisa Mato Grosso"),
     ("02866", "COPEL-DIS", "COPEL-D; COPEL; Copel Distribuição"),
+    ("02937", "CPFL Piratininga", "Companhia Piratininga de Força e Luz"),
+    ("05160", "Neoenergia Brasília", "Neoenergia Distribuição Brasília; Neoenergia DF; CEB-D; CEB Distribuição"),
     ("05216", "Energisa Sul Sudeste", "Energisa SS; Energisa_Sul_Sudeste"),
+    ("05697", "CELESC", "Celesc Distribuição; CELESC-DIS; CELESC-D"),
     ("05707", "CEEE-D", "CEEE Equatorial; Equatorial RS; Companhia Estadual de Distribuição de Energia Elétrica"),
     ("", "CEMIG-D", "CEMIG; CEMIG Distribuição"),
 ]
@@ -272,7 +281,31 @@ def carregar_equivalencias(arq: Path = ARQ_EQUIVALENCIAS) -> Equivalencias:
         if linha and linha[0] and linha[1]:
             eq.tipologias.append((str(linha[0]).strip(), str(linha[1]).strip()))
     wb.close()
+    completar_equivalencias(arq, eq)
     return eq
+
+
+def completar_equivalencias(arq: Path, eq: Equivalencias) -> None:
+    """Acrescenta à tabela do usuário as distribuidoras iniciais que ainda não estão nela (código
+    novo, ou nome novo quando não há código). Não altera nem apaga as linhas existentes."""
+    padroes = {nome for _, nome in eq.apelidos}
+    novas = [l for l in DISTRIBUIDORAS_INICIAIS
+             if (l[0] and l[0] not in eq.por_codigo) or (not l[0] and l[1] not in padroes)]
+    if not novas:
+        return
+    for cod, padrao, outros in novas:
+        if cod:
+            eq.por_codigo[cod] = padrao
+        for n in [padrao] + [x for x in outros.split(";") if x.strip()]:
+            eq.apelidos.append((chave(n), padrao))
+    try:
+        wb = load_workbook(arq)
+        ws = wb["Distribuidoras"]
+        for linha in novas:
+            ws.append(list(linha))
+        wb.save(arq)
+    except PermissionError:
+        pass  # arquivo aberto no Excel: usa as novas linhas só nesta execução
 
 
 # ------------------------------------------------------------------ Notas Técnicas

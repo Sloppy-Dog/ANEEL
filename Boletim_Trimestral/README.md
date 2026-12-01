@@ -364,7 +364,9 @@ O mês do nome do arquivo é o mês mais frequente entre as últimas assinaturas
 
 ### Tabela de equivalências (`Equivalencias_Avaliados.xlsx`)
 
-O programa cria a tabela com os valores iniciais se ela não existir. Para abrir, use o
+O programa cria a tabela com os valores iniciais se ela não existir. Quando uma versão nova
+do programa traz distribuidoras novas, elas são **acrescentadas ao final** da tabela que
+você já tem, sem alterar nem apagar as suas linhas. Para abrir, use o
 botão **Editar equivalências** na interface.
 
 - **Distribuidoras**: Código do Agente, Nome Padrão e Outros nomes e siglas, separados
