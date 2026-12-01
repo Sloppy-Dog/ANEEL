@@ -256,7 +256,8 @@ class InterfaceAvaliados(tk.Tk):
             (f"Concluído – {r['periodo']}\n\n", "ok"),
             (f"Avaliações: {r['avaliacoes']} NTs, {r['projetos']} projetos, "
              f"R$ {fmt_real(r['valor'])}\n", "destaque"),
-            (f"Revisões: {r['revisoes']}    Pilotos: {r['pilotos']}    Despachos lidos: {r['despachos']}\n",
+            (f"Revisões: {r['revisoes']}    Pilotos: {r['pilotos']}    Outros: {r['outros']}    "
+             f"Despachos lidos: {r['despachos']}\n",
              "destaque"),
             (f"Divergências NT × Despacho: {len(divs)}\n", "erro" if divs else "ok"),
         ]

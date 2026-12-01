@@ -50,6 +50,7 @@ MESES_SEM_ACENTO = {"janeiro": 1, "fevereiro": 2, "marco": 3, "abril": 4, "maio"
                     "dezembro": 12}
 
 TIPO_AVALIACAO, TIPO_REVISAO, TIPO_PILOTO = "Avaliação final", "Revisão", "Piloto"
+TIPO_OUTROS = "Outros"  # NT fora do padrão (recurso, sem código de projeto…): vai para a aba Outros
 SEM_DESPACHO = "Pendente"
 # Despacho só sai para projeto aprovado. Aprovado parcialmente ou reprovado espera a manifestação
 # da distribuidora, uma NT de revisão e, depois, um novo Despacho. Nesses casos o campo Despacho
@@ -333,6 +334,7 @@ class NotaTecnica:
     data_assinatura: date | None = None
     distribuidora: str = ""
     titulo: str = ""
+    assunto: str = ""
     projetos: list[Projeto] = field(default_factory=list)
     total: float | None = None
     avisos: list[str] = field(default_factory=list)
@@ -347,6 +349,8 @@ def classificar(texto: str, nome_arquivo: str) -> str:
     nome = sem_acento(nome_arquivo)
     if "piloto" in inicio[:900] or "avaliacao inicial" in inicio or "piloto" in nome:
         return TIPO_PILOTO
+    if "recurso" in inicio[:900] or "recurso" in nome:
+        return TIPO_OUTROS
     if ("revisao do parecer" in inicio or "manifesta" in nome or "revisao" in inicio[:900]
             or "manifestacao" in inicio[:900]):
         return TIPO_REVISAO
@@ -437,6 +441,31 @@ def busca(padroes: list[str], texto: str) -> str | None:
 
 ATE_FIM_FRASE = r"(?:(?!\.\s)[^\n]){0,70}?"
 
+# Formas de escrever energia e demanda no texto corrido. Vale a que aparece primeiro.
+PADROES_ENERGIA = [
+    r"econom(?:ia|izada)" + ATE_FIM_FRASE + r"(\d[\d.,]*)\s*MWh",        # economia total de X MWh
+    r"(\d[\d.,]*)\s*MWh(?:/ano)?\s+de\s+(?:energia\s+economizada|economia)",  # X MWh/ano de economia
+]
+PADROES_DEMANDA = [
+    r"demanda" + ATE_FIM_FRASE + r"(\d[\d.,]*)\s*kW\b",                  # demanda retirada de X kW
+    r"(\d[\d.,]*)\s*kW\s+de\s+(?:redu[çc][ãa]o\s+de\s+demanda|demanda)",  # X kW de redução de demanda
+]
+
+
+def primeira(padroes: list[str], texto: str) -> str | None:
+    """Número da menção que aparece primeiro no texto, entre todos os padrões."""
+    achados = [m for p in padroes for m in [re.search(p, texto, re.IGNORECASE)] if m]
+    return min(achados, key=lambda m: m.start()).group(1) if achados else None
+
+
+def secao_beneficios(t: str) -> str:
+    """Trecho da seção BENEFÍCIOS até o próximo título em maiúsculas; o texto todo se não houver."""
+    m = re.search(r"BENEF[ÍI]CIOS\b", t)
+    if not m:
+        return t
+    fim = re.search(r"\b(?:[IVX]+\s*-\s*)?(?:RAZOABILIDADE|VIABILIDADE|MEDI[ÇC][ÃA]O E VERIFICA)", t[m.end():])
+    return t[m.end(): m.end() + (fim.start() if fim else 3000)]
+
 
 RE_CONCEITO = re.compile(
     r"(?:deve ser|deve receber o conceito de|conceito(?: de)?|recomenda[çc][ãa]o final [ée] de|"
@@ -458,8 +487,11 @@ def dados_texto_corrido(t: str) -> dict:
     tip = busca([r"classificad[ao] como\s+[\"“”']?([^\"“”',.;()]+)",
                  r"(?:na|da|de) tipologia\s+[\"“”']?([^\"“”',.;()]+)",
                  r"tipologia\s+(?:do projeto\s+)?(?:é|foi)\s+[\"“”']?([^\"“”',.;()]+)"], t)
-    energia = busca([r"economia" + ATE_FIM_FRASE + r"(\d[\d.,]*)\s*MWh"], t)
-    demanda = busca([r"demanda" + ATE_FIM_FRASE + r"(\d[\d.,]*)\s*kW\b"], t)
+    ben = secao_beneficios(t)
+    energia = primeira(PADROES_ENERGIA, ben) or primeira(PADROES_ENERGIA, t) \
+        or busca([r"(\d[\d.,]*)\s*MWh"], ben if ben is not t else "")
+    demanda = primeira(PADROES_DEMANDA, ben) or primeira(PADROES_DEMANDA, t) \
+        or busca([r"(\d[\d.,]*)\s*kW\b"], ben if ben is not t else "")
     rcb = busca([r"RCB\)?\s*global" + ATE_FIM_FRASE + r"(\d+[.,]\d+)",
                  r"rela[çc][ãa]o custo[- ]benef[íi]cio" + ATE_FIM_FRASE + r"(\d+[.,]\d+)"], t)
     par = conceito_final(t)
@@ -504,6 +536,18 @@ def ler_nota_tecnica(caminho: Path, eq: Equivalencias) -> NotaTecnica:
         agente = RE_COD.search(cods[0])[2] if cods else "sem código"
         nt.distribuidora = nome_no_arquivo(caminho.name) or "?"
         nt.avisos.append(f"Distribuidora (agente {agente}) não cadastrada em Equivalencias_Avaliados.xlsx")
+
+    m = re.search(r"Assunto:\s*(.+?)\s+(?:I\s*[-–]\s*D[OA]S?\s+OBJETIVO|1\.\s)", t)
+    nt.assunto = m[1].strip() if m else ""
+    if nt.tipo in (TIPO_AVALIACAO, TIPO_REVISAO) and not cods:
+        nt.tipo = TIPO_OUTROS
+        nt.avisos.append("Sem código de projeto – NT fora do padrão, enviada para a aba Outros")
+    if nt.tipo == TIPO_OUTROS:
+        _, total = valores_por_projeto(tabelas)
+        valor = total if total is not None else num(busca(
+            [r"recomenda-se o reconhecimento do valor" + ATE_FIM_FRASE + r"R\$\s*([\d.,]+)"], t))
+        nt.projetos = [Projeto(codigo=", ".join(cods) or "Sem código", parecer=conceito_final(t), valor=valor)]
+        return nt
 
     resumo = {}
     for linha in linhas_tabelas(tabelas, "resumo"):
@@ -705,7 +749,7 @@ def conferir(nts: list[NotaTecnica], despachos: list[Despacho], eq: Equivalencia
     ligacao: dict[tuple[int, str], tuple[str, str]] = {}
     divs: list[Divergencia] = []
     for nt in nts:
-        if nt.tipo == TIPO_PILOTO:
+        if nt.tipo in (TIPO_PILOTO, TIPO_OUTROS):
             continue
         usados: dict[str, Despacho] = {}
         for p in nt.projetos:
@@ -940,6 +984,20 @@ def gerar_planilha(destino: Path, nts, despachos, ligacao, divs, eq, mes_padrao,
                     None, None, None, None])
     soma_simples(wp, len(lin_p), "E")
 
+    # ---- Outros (NTs fora do padrão)
+    wo = wb.create_sheet("Outros")
+    cols_o = ["Arquivo", "Mês de Avaliação", "Codigo do Projeto", "Distribuidora", "Valor",
+              "Assunto", "Conceito", "Nº do Processo", "Analista", "Nº SEI", "Motivo", "Nome do arquivo"]
+    lin_o = []
+    for nt in sorted([n for n in nts if n.tipo == TIPO_OUTROS], key=lambda n: int(n.numero or 0)):
+        p = nt.projetos[0] if nt.projetos else Projeto(codigo="Sem código")
+        motivo = "Recurso" if "recurso" in sem_acento(nt.assunto + " " + nt.arquivo.name) \
+            else "Sem código de projeto"
+        lin_o.append([nt.rotulo, mes_de(nt, mes_padrao), p.codigo, nt.distribuidora, p.valor,
+                      nt.assunto, p.parecer, nt.processo, nt.analista, nt.sei, motivo, nt.arquivo.name])
+    escreve_tabela(wo, cols_o, [16, 18, 22, 22, 20, 60, 22, 24, 34, 12, 22, 60], lin_o,
+                   [None, None, None, None, FMT_REAL] + [None] * 7)
+
     # ---- Despachos
     wd = wb.create_sheet("Despachos")
     cols_d = ["Despacho", "Data", "Proponente (texto do Despacho)", "Distribuidora", "Nº do Processo",
@@ -979,6 +1037,7 @@ def gerar_planilha(destino: Path, nts, despachos, ligacao, divs, eq, mes_padrao,
         ("Projetos revisados", proj_r),
         ("Pilotos avaliados (avaliação inicial)", len([n for n in nts if n.tipo == TIPO_PILOTO])),
         ("Valor previsto nos pilotos (R$)", sum(l[4] or 0 for l in lin_p)),
+        ("Outros (NTs fora do padrão: recursos, sem código…)", len(lin_o)),
         ("Despachos lidos", len(despachos)),
         ("Projetos sem Despacho", sum(1 for l in linhas if l[1] == SEM_DESPACHO)
          + sum(1 for l in lin_r if l[5] == SEM_DESPACHO)),
@@ -1007,7 +1066,7 @@ def gerar_planilha(destino: Path, nts, despachos, ligacao, divs, eq, mes_padrao,
 
     wb.save(destino)
     return {"projetos": len(linhas), "avaliacoes": len(avaliacoes), "revisoes": len(lin_r),
-            "pilotos": len(lin_p), "despachos": len(despachos), "divergencias": divs,
+            "pilotos": len(lin_p), "outros": len(lin_o), "despachos": len(despachos), "divergencias": divs,
             "tipologias_nao_reconhecidas": sorted(tip_nao), "valor": sum(l[8] or 0 for l in linhas)}
 
 
@@ -1023,6 +1082,26 @@ def soma_simples(ws, n, coluna) -> None:
 # ------------------------------------------------------------------ processamento
 def listar_pdfs(pasta: Path) -> list[Path]:
     return sorted(p for p in pasta.rglob("*") if p.suffix.lower() == ".pdf" and not p.name.startswith("~$"))
+
+
+def sem_repetidos(docs: list, chave_doc, inicio_padrao: str):
+    """Mantém um documento por número. Entre cópias, prefere o arquivo de nome padrão
+    ("Nota…"/"Despacho…") e com data de assinatura. Devolve (mantidos, [(repetido, mantido)])."""
+    def preferencia(d):
+        nome = sem_acento(d.arquivo.name).replace("_", " ").strip()
+        return (not nome.startswith(inicio_padrao), getattr(d, "data_assinatura", 1) is None, nome)
+
+    grupos: dict = {}
+    for d in docs:
+        k = chave_doc(d)
+        grupos.setdefault(k if k and k[0] else id(d), []).append(d)  # sem número: nunca é repetido
+    mantidos, repetidos = [], []
+    for grupo in grupos.values():
+        grupo.sort(key=preferencia)
+        mantidos.append(grupo[0])
+        repetidos += [(x, grupo[0]) for x in grupo[1:]]
+    ordem = {id(d): i for i, d in enumerate(docs)}
+    return sorted(mantidos, key=lambda d: ordem[id(d)]), repetidos
 
 
 def processar(pasta_nt: Path, pasta_desp: Path, pasta_saida: Path | None = None,
@@ -1056,6 +1135,14 @@ def processar(pasta_nt: Path, pasta_desp: Path, pasta_saida: Path | None = None,
             despachos.append(ler_despacho(a, eq))
         except Exception as e:
             erros.append([a.name, "Despacho", "Erro", "", "", 0, f"Erro ao ler: {e}"])
+
+    nts, rep_nt = sem_repetidos(nts, lambda n: (n.numero, n.ano), "nota")
+    despachos, rep_desp = sem_repetidos(despachos, lambda d: d.numero, "despacho")
+    for x, mantido in rep_nt + rep_desp:
+        doc = x.rotulo if isinstance(x, NotaTecnica) else f"Despacho {x.numero}"
+        erros.append([x.arquivo.name, "NT" if isinstance(x, NotaTecnica) else "Despacho",
+                      getattr(x, "tipo", "Despacho"), doc, "", 0,
+                      f"Repetido – mesmo documento do arquivo {mantido.arquivo.name}; ignorado"])
 
     # mês de referência = mês mais frequente das últimas assinaturas
     meses = Counter((n.data_assinatura.year, n.data_assinatura.month) for n in nts if n.data_assinatura)
@@ -1097,7 +1184,7 @@ def main(argv: list[str]) -> int:
                   progresso=lambda i, n, a: print(f"  [{i}/{n}] {a}"))
     print(f"\nConcluído – {r['periodo']}")
     print(f"  Avaliações: {r['avaliacoes']} NTs, {r['projetos']} projetos, R$ {fmt_real(r['valor'])}")
-    print(f"  Revisões: {r['revisoes']}   Pilotos: {r['pilotos']}   Despachos: {r['despachos']}")
+    print(f"  Revisões: {r['revisoes']}   Pilotos: {r['pilotos']}   Outros: {r['outros']}   Despachos: {r['despachos']}")
     print(f"  Divergências NT × Despacho: {len(r['divergencias'])}")
     for x in r["divergencias"]:
         print(f"    - {x.tipo}: {x.documento} {x.codigo} – NT {x.na_nt} | Despacho {x.no_despacho} – {x.descricao}")

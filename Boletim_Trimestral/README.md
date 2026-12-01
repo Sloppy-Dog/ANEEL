@@ -303,8 +303,17 @@ python Coleta_Projetos_Avaliados.py "C:\PEE\Novembro\NT" "C:\PEE\Novembro\Despac
 | Mês de Avaliação | Mês da **última assinatura** eletrônica da NT |
 | Código do Projeto | Padronizado como `PE-00000-0000/AAAA`. Aceita `PE-00032-0012-2018` e código quebrado em duas linhas |
 | Distribuidora | Pelo **código do agente**, os 5 dígitos do código do projeto (`PE-00037-…` → Equatorial MA). Sem código, pelo nome no arquivo ou no texto |
-| Tipologia, Energia, Demanda, RCB, Parecer | Da **Tabela 1 (resumo)**, quando a NT tem uma. Senão, das frases do texto ("classificada como…", "economia… MWh", "demanda… kW", "RCB global…", "deve ser aprovado…") |
+| Tipologia, Energia, Demanda, RCB, Parecer | Da **Tabela 1 (resumo)**, quando a NT tem uma. Senão, do texto (veja abaixo) |
 | Valor Aprovado | Coluna "Reconhecido" da tabela de valores, por projeto. Numa NT de um projeto só, vale o Total ou a frase "recomenda-se o reconhecimento do valor de R$…" |
+
+Nas NTs em **texto corrido**:
+
+- **Energia e demanda** são procuradas primeiro na seção **BENEFÍCIOS**. Vale a primeira
+  menção entre as formas usadas pelos analistas: "economia… X MWh", "energia economizada…
+  X MWh", "X MWh/ano de energia economizada", "demanda… X kW" e "X kW de redução de
+  demanda". Se nenhuma aparecer, vale o primeiro valor em MWh ou kW da seção;
+- **Tipologia**: "classificada como…", "enquadra-se na tipologia…";
+- **Parecer**: o conceito final, ou seja, a última menção na seção de conclusão.
 
 O programa confere se a soma dos projetos bate com o Total da NT. Um campo não encontrado
 vira um aviso na aba **Controle**, para conferir manualmente.
@@ -316,6 +325,12 @@ vira um aviso na aba **Controle**, para conferir manualmente.
 | Avaliação final | Os demais casos | **Avaliados PEE – (mês)** |
 | Revisão | Assunto "Revisão do Parecer…", "manifestação" no início da NT ou `MANIFESTA` no nome do arquivo | **Revisões** |
 | Projeto piloto | "Piloto" ou "Avaliação Inicial" no assunto ou no nome do arquivo | **Pilotos**. O valor é o **Valor Previsto** (custo total estimado), não o aprovado |
+| Outros (fora do padrão) | "Recurso" no assunto ou no nome do arquivo, ou NT sem nenhum código de projeto | **Outros**, com assunto, conceito, processo, analista, SEI e o motivo |
+
+**Documento repetido.** Se a mesma NT (mesmo número e ano) ou o mesmo Despacho estiver em
+dois arquivos, por exemplo uma cópia salva do SEI com o nome "Sistema Único de Processo
+Eletrônico…", ele entra uma única vez. Fica o arquivo de nome padrão ("Nota…"/"Despacho…"),
+e o outro aparece no **Controle** como "Repetido – ignorado".
 
 ### Conferência com os Despachos
 
@@ -357,6 +372,7 @@ O mês do nome do arquivo é o mês mais frequente entre as últimas assinaturas
 | **Avaliados PEE – (mês)** | Nota Técnica, Despacho, Mês de Avaliação, Distribuidora, Código do Projeto, Tipologia, Energia, Demanda, Valor Aprovado, Custo de Energia Evitada (fórmula `Valor/Energia`), Nº do Processo, **RCB, Parecer, Analista, Nº SEI** e Conferência com Despacho. Abaixo, a linha **SOMA** e a contagem de projetos por Despacho |
 | **Revisões** | Arquivo, Mês de Avaliação, Código do Projeto, Distribuidora e Valor Aprovado, como na planilha de exemplo. Depois, Despacho, processo, parecer, analista, SEI e conferência |
 | **Pilotos** | Mesmo formato da aba Revisões, com **Valor Previsto**. Depois, título, tipologia, energia e demanda previstas, RCB, parecer, processo, analista e SEI |
+| **Outros** | NTs fora do padrão (recursos, NT sem código de projeto…): assunto, conceito, valor, processo, analista, SEI e motivo |
 | **Despachos** | Um projeto por linha: Despacho, data, proponente, distribuidora, processo, código, valores reconhecido e glosado, e a NT correspondente |
 | **Divergências** | Tudo que não bateu entre NT e Despacho, com o valor de cada lado |
 | **Resumo** | Avaliações novas, projetos, valor aprovado, revisões, pilotos, Despachos, projetos sem Despacho e divergências |
