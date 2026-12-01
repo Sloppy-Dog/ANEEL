@@ -378,6 +378,31 @@ def analista(texto: str, nome_arquivo: str) -> str:
     return m[1].capitalize() if m else ""
 
 
+NUMERO_PURO = re.compile(r"^\s*(?:R\$)?\s*\d[\d.,]*\s*(?:MWh(?:/ano)?|kW)?\s*$", re.IGNORECASE)
+
+
+def valor_celula(c: str):
+    """Número, se a célula for só um número (com ou sem unidade); senão o texto (ex.: "Não aplicável")."""
+    c = re.sub(r"\s+", " ", c or "").strip()
+    if not c:
+        return None
+    return num(c) if NUMERO_PURO.match(c) else c
+
+
+def da_linha_do_texto(texto: str, cod: str) -> tuple:
+    """Energia e demanda escritas na linha do texto que começa com o código do projeto."""
+    m = RE_COD.search(cod)
+    padrao = rf"P{m[1]}\s*-?\s*{m[2]}\s*-\s*{m[3]}\s*[/-]\s*{m[4]}([^\n]*)"
+    for linha in re.finditer(padrao, texto):
+        resto = linha.group(1)
+        e = re.search(r"(\d[\d.,]*)\s*MWh", resto)
+        d = re.search(r"(\d[\d.,]*)\s*kW\b", resto)
+        if e or d or "aplic" in sem_acento(resto):
+            na = "Não aplicável" if "nao aplic" in sem_acento(resto) else None
+            return (num(e[1]) if e else na), (num(d[1]) if d else na)
+    return None, None
+
+
 def tabela_tipo(t: list[list[str]]) -> str:
     cab = chave(" ".join(t[0])) if t else ""
     if "tipologia" in cab and "projeto" in cab:
@@ -554,16 +579,17 @@ def ler_nota_tecnica(caminho: Path, eq: Equivalencias) -> NotaTecnica:
         c = codigos(" ".join(linha[:2]))
         if not c:
             continue
-        cel = [x for x in linha if x is not None]
+        cel = [x or "" for x in linha] + [""] * 6
         # colunas: código | tipologia | energia | demanda | RCB | parecer
-        resumo[c[0]] = Projeto(codigo=c[0], tipologia_nt=cel[1] if len(cel) > 1 else "",
-                               energia=num(cel[2]) if len(cel) > 2 else None,
-                               demanda=num(cel[3]) if len(cel) > 3 else None,
-                               rcb=num(cel[4]) if len(cel) > 4 else None,
-                               parecer=parecer_padrao(cel[5]) if len(cel) > 5 else "")
-        for i, bruto in ((2, "energia"), (3, "demanda")):
-            if len(cel) > i and getattr(resumo[c[0]], bruto) is None and cel[i].strip():
-                setattr(resumo[c[0]], bruto, cel[i].strip())  # ex.: "Não aplicável"
+        p = Projeto(codigo=c[0], tipologia_nt=cel[1], energia=valor_celula(cel[2]),
+                    demanda=valor_celula(cel[3]), rcb=num(cel[4]) if NUMERO_PURO.match(cel[4]) else None,
+                    parecer=parecer_padrao(cel[5]) if cel[5].strip() else "")
+        # célula vazia (o leitor de tabelas às vezes perde a última coluna): busca na linha do texto
+        if p.energia is None or p.demanda is None:
+            e, d = da_linha_do_texto(texto, c[0])
+            p.energia = e if p.energia is None else p.energia
+            p.demanda = d if p.demanda is None else p.demanda
+        resumo[c[0]] = p
     valores, total = valores_por_projeto(tabelas)
     nt.total = total
 
