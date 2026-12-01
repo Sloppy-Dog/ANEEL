@@ -332,8 +332,9 @@ A conferência verifica:
 - **Distribuidora**: a proponente escrita no Despacho é a mesma distribuidora da NT,
   usando a tabela de equivalências. Assim, "Equatorial Maranhão…" e "CEMAR" contam como a
   mesma empresa;
-- **Código**: o código que está no Despacho e em nenhuma NT, e o Despacho sem nenhuma NT
-  correspondente;
+- **Código**: o código que está no Despacho e em nenhuma NT; o código da NT que falta no
+  Despacho dos demais projetos dessa NT (por exemplo, um dígito trocado); e o Despacho sem
+  nenhuma NT correspondente;
 - **Processo**: o processo citado no Despacho é diferente do processo da NT.
 
 O resultado aparece na coluna **Conferência com Despacho**: `OK`, `Sem Despacho` ou o

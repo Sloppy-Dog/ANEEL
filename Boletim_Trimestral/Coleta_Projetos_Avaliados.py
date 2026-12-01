@@ -694,6 +694,16 @@ def conferir(nts: list[NotaTecnica], despachos: list[Despacho], eq: Equivalencia
                                         "O processo citado no Despacho não é o da NT"))
             ligacao[(id(nt), p.codigo)] = (d.numero, "OK" if not problemas else "; ".join(problemas))
 
+        # projeto da NT ausente do Despacho que cobriu os demais projetos dessa NT (código divergente)
+        if usados:
+            nums = ", ".join(sorted(usados))
+            for p in nt.projetos:
+                if ligacao.get((id(nt), p.codigo), ("", ""))[0] == SEM_DESPACHO:
+                    ligacao[(id(nt), p.codigo)] = (SEM_DESPACHO, f"Código não consta do Despacho {nums}")
+                    divs.append(Divergencia("Código do projeto", f"{nt.rotulo} × Despacho {nums}", p.codigo,
+                                            nt.distribuidora, p.codigo, "—",
+                                            "Código consta da NT, mas não do Despacho dos demais projetos"))
+
         # Despacho sem valor por projeto: confere o total com a soma dos projetos da NT nesse despacho
         for d in usados.values():
             if all(v[0] is None for v in d.valores.values()) and d.total is not None:
