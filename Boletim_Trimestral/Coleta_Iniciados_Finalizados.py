@@ -32,7 +32,7 @@ Saídas (na pasta escolhida, padrão: a pasta do Log):
 Cada arquivo tem as abas: Projetos Mesclados, Resumo, a lista do tipo e Pendências.
 
 Uso:
-    python Coleta_Iniciados_Finalizados.py                       -> janelas para escolher os arquivos
+    python Coleta_Iniciados_Finalizados.py                       -> abre a interface gráfica
     python Coleta_Iniciados_Finalizados.py LOG.xlsx RELATORIO.xlsx
     python Coleta_Iniciados_Finalizados.py LOG.xlsx RELATORIO.xlsx --saida PASTA
 """
@@ -97,11 +97,19 @@ def normaliza_codigo(serie: pd.Series) -> pd.Series:
 
 
 def le_planilha(caminho: Path, obrigatorias: list[str]) -> pd.DataFrame:
-    df = pd.read_excel(caminho)
+    if not caminho.is_file():
+        raise ValueError(f"Arquivo não encontrado: {caminho}")
+    try:
+        df = pd.read_excel(caminho)
+    except PermissionError:
+        raise ValueError(f"'{caminho.name}' está aberto em outro programa. Feche-o e tente de novo.") from None
+    except Exception as e:
+        raise ValueError(f"Não foi possível ler '{caminho.name}': {e}") from None
     df.columns = [str(c).strip() for c in df.columns]
     faltando = [c for c in obrigatorias if c not in df.columns]
     if faltando:
-        raise SystemExit(f"Erro: em '{caminho.name}' faltam as colunas: {', '.join(faltando)}")
+        raise ValueError(f"Em '{caminho.name}' faltam as colunas: {', '.join(faltando)}. "
+                         "Confira se escolheu o arquivo certo.")
     return df
 
 
@@ -266,41 +274,17 @@ def escreve_arquivo(destino: Path, mesclado: pd.DataFrame, resumo: dict,
         ws.auto_filter.ref = f"A1:{get_column_letter(len(COLUNAS_PENDENCIAS))}{len(pend) + 1}"
 
 
-# ------------------------------------------------------------------ Entrada
-def escolhe_arquivos() -> tuple[Path, Path]:
-    import tkinter as tk
-    from tkinter import filedialog
-    raiz = tk.Tk()
-    raiz.withdraw()
-    tipos = [("Planilhas Excel", "*.xlsx")]
-    log = filedialog.askopenfilename(title="Selecione o LOG DE INCLUSÃO do mês", filetypes=tipos)
-    if not log:
-        raise SystemExit("Nenhum arquivo de log selecionado.")
-    rel = filedialog.askopenfilename(title="Selecione o RELATÓRIO POR EMPRESA (OPEE)", filetypes=tipos,
-                                     initialdir=str(Path(log).parent))
-    if not rel:
-        raise SystemExit("Nenhum Relatório por Empresa selecionado.")
-    raiz.destroy()
-    return Path(log), Path(rel)
-
-
-def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="Projetos iniciados e finalizados no mês (OPEE).")
-    p.add_argument("log", nargs="?", type=Path, help="Log de Inclusão do mês (.xlsx)")
-    p.add_argument("relatorio", nargs="?", type=Path, help="Relatório por Empresa (.xlsx)")
-    p.add_argument("--saida", type=Path, help="Pasta de saída (padrão: pasta do Log)")
-    a = p.parse_args(argv)
-
-    if a.log and a.relatorio:
-        log_path, rel_path = a.log, a.relatorio
-    elif a.log or a.relatorio:
-        p.error("informe os dois arquivos (log e relatório) ou nenhum")
-    else:
-        log_path, rel_path = escolhe_arquivos()
-
+# ------------------------------------------------------------------ Processamento
+def processar(log_path: Path, rel_path: Path, saida: Path | None = None) -> dict:
+    """Executa todos os passos e grava os dois arquivos. Usado pela linha de
+    comando e pela interface gráfica (Interface_Boletim.py)."""
+    log_path, rel_path = Path(log_path), Path(rel_path)
     log = le_planilha(log_path, [LOG_DATA, LOG_CODIGO, LOG_ACAO])
     rel = le_planilha(rel_path, [REL_CODIGO])
     mesclado, resumo = mescla(log, rel)
+    if mesclado.empty:
+        raise ValueError("Nenhum código de projeto do Log foi encontrado no Relatório por Empresa. "
+                         "Confira se os arquivos foram escolhidos na ordem certa.")
 
     com_relatorio_final = set(mesclado.loc[tem_arquivo(mesclado, PADRAO_FINALIZADO), "_cod"])
     iniciados_todos = classifica(mesclado, PADRAO_INICIADO, STATUS_INICIADO)
@@ -312,11 +296,18 @@ def main(argv: list[str] | None = None) -> int:
 
     mes, ano = descobre_periodo(mesclado, log_path)
     sufixo = f"{mes}_{ano}" if ano else mes
-    saida = a.saida or log_path.parent
+    saida = Path(saida) if saida else log_path.parent
     saida.mkdir(parents=True, exist_ok=True)
 
     arq_ini = saida / f"Projetos_Cadastrados_{sufixo}.xlsx"
     arq_fin = saida / f"Projetos_Finalizados_{sufixo}.xlsx"
+    for arq in (arq_ini, arq_fin):
+        try:
+            if arq.exists():
+                arq.open("a").close()
+        except PermissionError:
+            raise ValueError(f"O arquivo '{arq.name}' está aberto em outro programa (Excel?). "
+                             "Feche-o e tente de novo.") from None
     escreve_arquivo(arq_ini, mesclado, resumo, iniciados, "Cadastrados", "Projetos iniciados",
                     f'Arquivo "{PADRAO_INICIADO}" e Status "{STATUS_INICIADO}", exceto projetos '
                     f'que também enviaram "{PADRAO_FINALIZADO}" no mês', pend)
@@ -324,15 +315,40 @@ def main(argv: list[str] | None = None) -> int:
                     "Projetos finalizados",
                     f'Arquivo "{PADRAO_FINALIZADO}" e Status "{STATUS_FINALIZADO}"', pend)
 
-    for k, v in resumo.items():
+    return {"periodo": f"{mes}/{ano}" if ano else mes, "resumo": resumo,
+            "cadastrados": len(iniciados), "finalizados": len(finalizados),
+            "pendencias": pend, "arquivos": [arq_ini, arq_fin]}
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(description="Projetos iniciados e finalizados no mês (OPEE). "
+                                            "Sem argumentos, abre a interface gráfica.")
+    p.add_argument("log", nargs="?", type=Path, help="Log de Inclusão do mês (.xlsx)")
+    p.add_argument("relatorio", nargs="?", type=Path, help="Relatório por Empresa (.xlsx)")
+    p.add_argument("--saida", type=Path, help="Pasta de saída (padrão: pasta do Log)")
+    a = p.parse_args(argv)
+
+    if not a.log and not a.relatorio:
+        from Interface_Boletim import abrir_interface
+        abrir_interface()
+        return 0
+    if not (a.log and a.relatorio):
+        p.error("informe os dois arquivos (log e relatório) ou nenhum")
+
+    try:
+        r = processar(a.log, a.relatorio, a.saida)
+    except ValueError as e:
+        raise SystemExit(f"Erro: {e}")
+
+    for k, v in r["resumo"].items():
         print(f"{k}: {v}")
-    print(f"Projetos iniciados (cadastrados): {len(iniciados)}")
-    print(f"Projetos finalizados: {len(finalizados)}")
-    print(f"Pendências: {len(pend)}")
-    for _, r in pend.iterrows():
-        print(f"  {r['Codigo do Projeto']} ({r['Distribuidora']}) - faltam no mês: "
-              f"{r['Arquivos faltantes no mês'] or 'nenhum'}")
-    print(f"\nArquivos gerados:\n  {arq_ini}\n  {arq_fin}")
+    print(f"Projetos iniciados (cadastrados): {r['cadastrados']}")
+    print(f"Projetos finalizados: {r['finalizados']}")
+    print(f"Pendências: {len(r['pendencias'])}")
+    for _, x in r["pendencias"].iterrows():
+        print(f"  {x['Codigo do Projeto']} ({x['Distribuidora']}) - faltam no mês: "
+              f"{x['Arquivos faltantes no mês'] or 'nenhum'}")
+    print("\nArquivos gerados:\n  " + "\n  ".join(str(f) for f in r["arquivos"]))
     return 0
 
 

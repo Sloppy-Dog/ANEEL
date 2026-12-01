@@ -5,9 +5,18 @@ O script `Coleta_Iniciados_Finalizados.py` cruza o **Log de Inclusão** de um m�
 **iniciados (cadastrados)** no mês e outro com os **finalizados**. Os dois trazem também
 as **pendências**, que são projetos com relatório final enviado e status ainda não alterado.
 
+## Arquivos
+
+| Arquivo | Para que serve |
+|---|---|
+| `Interface_Boletim.py` | Interface gráfica: explica o programa e guia os 3 passos |
+| `Boletim Trimestral.bat` | Atalho para abrir a interface no Windows com dois cliques |
+| `Coleta_Iniciados_Finalizados.py` | Processamento. Também pode ser usado pela linha de comando |
+
 ## Requisitos
 
-- Python 3.9 ou superior
+- Python 3.9 ou superior, com o `tkinter`. No Windows, o `tkinter` já vem no instalador
+  oficial do Python.
 - Bibliotecas `pandas` e `openpyxl`:
 
 ```bash
@@ -25,15 +34,39 @@ pip install pandas openpyxl
   `Nome_Arquivo:APLPEE00405_PROJETO_0147_S01.xml`.
 - A `Data` do log vem como texto no padrão americano (`10/1/2026 10:23:59 AM`). O script
   converte para data.
-- Se faltar alguma coluna obrigatória, o script para e informa qual é.
+- Se faltar alguma coluna obrigatória, o programa para e informa qual é. Isso também
+  avisa quando o Log e o Relatório foram escolhidos trocados.
 
 ## Uso
 
+### Interface gráfica (recomendado)
+
+Dê dois cliques em **`Boletim Trimestral.bat`**. Também é possível abrir pelo terminal:
+
 ```bash
-python Coleta_Iniciados_Finalizados.py
+python Interface_Boletim.py
 ```
 
-Sem argumentos, o script abre uma janela para escolher o Log e depois outra para o Relatório.
+A janela explica o que o programa faz e pede três passos:
+
+1. **Inclua o arquivo de Log de Inclusão** do mês (botão *Procurar…*).
+2. **Inclua o arquivo de Relatório por Empresa** (botão *Procurar…*).
+3. **Escolha onde guardar os arquivos de saída** (botão *Escolher pasta…*). Ao escolher o
+   Log, a pasta dele é sugerida automaticamente.
+
+Em seguida, clique em **Gerar planilhas**. O botão só fica ativo depois dos passos 1 e 2.
+Ao terminar, o quadro *Resultado* mostra:
+
+- o mês processado;
+- as quantidades de cadastrados, finalizados e pendências, com os arquivos que faltaram;
+- o resumo de cada etapa;
+- o caminho dos dois arquivos gerados.
+
+O botão **Abrir pasta de saída** abre a pasta no Explorer. Se algo der errado, a janela
+mostra a mensagem de erro. Exemplos: arquivo errado, coluna faltando, planilha de saída
+aberta no Excel.
+
+### Linha de comando
 
 ```bash
 python Coleta_Iniciados_Finalizados.py Log_Inclusao_Outubro.xlsx Relatorio_Por_Empresa.xlsx
@@ -43,7 +76,8 @@ python Coleta_Iniciados_Finalizados.py Log_Inclusao_Outubro.xlsx Relatorio_Por_E
 python Coleta_Iniciados_Finalizados.py Log_Inclusao_Outubro.xlsx Relatorio_Por_Empresa.xlsx --saida PASTA
 ```
 
-Se `--saida` não for informado, os arquivos são gravados na pasta do Log.
+Se `--saida` não for informado, os arquivos são gravados na pasta do Log. Rodar
+`Coleta_Iniciados_Finalizados.py` sem argumentos abre a interface gráfica.
 
 ## Regras
 
@@ -111,8 +145,7 @@ nome do arquivo de entrada.
   - lista dos arquivos enviados e dos faltantes no mês;
   - se houve nova versão da proposta no mês.
 
-Ao terminar, o script mostra na tela o resumo, as quantidades de cada lista e as
-pendências, com os arquivos faltantes de cada uma.
+Arquivos com o mesmo nome na pasta de saída são substituídos.
 
 ## Exemplo: outubro/2026
 
