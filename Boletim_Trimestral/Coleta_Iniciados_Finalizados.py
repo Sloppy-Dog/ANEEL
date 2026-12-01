@@ -11,10 +11,13 @@ Passos:
      anexos, tipologias elegíveis etc.).
   2. Mescla o log com o Relatório por Empresa pelo código do projeto,
      mantendo Data e Ação do log e os demais campos do relatório.
-  3. Classifica pelo nome do arquivo informado na coluna Ação:
-       - Iniciados (cadastrados): contém "_PROJETO_"
-       - Finalizados: contém "_RELATORIOFINAL"
-     Um projeto que enviou os dois tipos de arquivo aparece nas duas listas.
+  3. Classifica pelo nome do arquivo informado na coluna Ação e pelo Status
+     do projeto no Relatório por Empresa:
+       - Iniciados (cadastrados): contém "_PROJETO_" e Status "Em execução"
+       - Finalizados: contém "_RELATORIOFINAL" e Status
+         "Aguardando definição de avaliadores"
+     O Status separa os projetos que, no mesmo mês, enviaram nova versão do
+     arquivo de projeto e também o relatório final.
   4. Elimina duplicidades pelo código do projeto (fica a primeira ocorrência,
      na ordem do log).
 
@@ -32,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import unicodedata
 from pathlib import Path
 
 import pandas as pd
@@ -40,6 +44,8 @@ from openpyxl.utils import get_column_letter
 
 PADRAO_INICIADO = "_PROJETO_"
 PADRAO_FINALIZADO = "_RELATORIOFINAL"
+STATUS_INICIADO = "Em execução"
+STATUS_FINALIZADO = "Aguardando definição de avaliadores"
 
 MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho",
          "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
@@ -118,9 +124,18 @@ def mescla(log: pd.DataFrame, rel: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     return m, resumo
 
 
-def classifica(m: pd.DataFrame, padrao: str) -> pd.DataFrame:
-    sel = m[m[COL_ACAO].fillna("").str.upper().str.contains(padrao, regex=False)]
-    return sel.drop_duplicates("_cod")
+def simplifica(texto) -> str:
+    """Minúsculas, sem acentos e sem espaços extras (para comparar Status)."""
+    if pd.isna(texto):
+        return ""
+    t = unicodedata.normalize("NFKD", str(texto))
+    return " ".join("".join(c for c in t if not unicodedata.combining(c)).lower().split())
+
+
+def classifica(m: pd.DataFrame, padrao: str, status: str) -> pd.DataFrame:
+    tem_arquivo = m[COL_ACAO].fillna("").str.upper().str.contains(padrao, regex=False)
+    tem_status = m["Status"].map(simplifica) == simplifica(status)
+    return m[tem_arquivo & tem_status].drop_duplicates("_cod")
 
 
 def descobre_periodo(m: pd.DataFrame, log_path: Path) -> tuple[str, int]:
@@ -149,7 +164,8 @@ def formata_tabela(ws, colunas: list[str], n_linhas: int, linha_cab: int = 1) ->
 
 
 def escreve_arquivo(destino: Path, mesclado: pd.DataFrame, resumo: dict,
-                    lista: pd.DataFrame, aba_lista: str, titulo: str, padrao: str) -> None:
+                    lista: pd.DataFrame, aba_lista: str, titulo: str, padrao: str,
+                    status: str) -> None:
     mesclado = mesclado[COLUNAS]
     lista = lista[COLUNAS]
     with pd.ExcelWriter(destino, engine="openpyxl") as xw:
@@ -159,7 +175,7 @@ def escreve_arquivo(destino: Path, mesclado: pd.DataFrame, resumo: dict,
         linhas = list(resumo.items()) + [
             (f"{titulo} (códigos distintos)", len(lista)),
             ("Critério de mescla", "Igualdade exata do código após remoção de espaços e padronização de maiúsculas"),
-            ("Critério de classificação", f'Nome do arquivo na coluna Ação contém "{padrao}"'),
+            ("Critério de classificação", f'Nome do arquivo na coluna Ação contém "{padrao}" e Status = "{status}"'),
             ("Duplicidades", "Na aba Projetos Mesclados cada ação é preservada; "
                              f"na aba {aba_lista} fica a primeira ocorrência de cada código"),
         ]
@@ -217,8 +233,8 @@ def main(argv: list[str] | None = None) -> int:
     rel = le_planilha(rel_path, [REL_CODIGO])
     mesclado, resumo = mescla(log, rel)
 
-    iniciados = classifica(mesclado, PADRAO_INICIADO)
-    finalizados = classifica(mesclado, PADRAO_FINALIZADO)
+    iniciados = classifica(mesclado, PADRAO_INICIADO, STATUS_INICIADO)
+    finalizados = classifica(mesclado, PADRAO_FINALIZADO, STATUS_FINALIZADO)
 
     mes, ano = descobre_periodo(mesclado, log_path)
     sufixo = f"{mes}_{ano}" if ano else mes
@@ -228,9 +244,9 @@ def main(argv: list[str] | None = None) -> int:
     arq_ini = saida / f"Projetos_Cadastrados_{sufixo}.xlsx"
     arq_fin = saida / f"Projetos_Finalizados_{sufixo}.xlsx"
     escreve_arquivo(arq_ini, mesclado, resumo, iniciados, "Cadastrados",
-                    "Projetos iniciados", PADRAO_INICIADO)
+                    "Projetos iniciados", PADRAO_INICIADO, STATUS_INICIADO)
     escreve_arquivo(arq_fin, mesclado, resumo, finalizados, "Projetos Finalizados",
-                    "Projetos finalizados", PADRAO_FINALIZADO)
+                    "Projetos finalizados", PADRAO_FINALIZADO, STATUS_FINALIZADO)
 
     for k, v in resumo.items():
         print(f"{k}: {v}")

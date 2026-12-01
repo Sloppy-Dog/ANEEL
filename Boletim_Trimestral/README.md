@@ -30,11 +30,15 @@ Se `--saida` não for informado, os arquivos são gravados na pasta do Log.
    Chamadas Públicas, anexos e tipologias elegíveis.
 2. O log é mesclado com o relatório pelo código do projeto. Da coluna do log ficam
    **Data** e **Ação**. Os demais campos vêm do relatório.
-3. A classificação usa o nome do arquivo que aparece na coluna Ação:
-   - **Iniciados**: o nome contém `_PROJETO_`
-   - **Finalizados**: o nome contém `_RELATORIOFINAL`
+3. A classificação usa o nome do arquivo que aparece na coluna Ação e o Status do
+   projeto no Relatório por Empresa:
+   - **Iniciados**: o nome contém `_PROJETO_` e o Status é "Em execução"
+   - **Finalizados**: o nome contém `_RELATORIOFINAL` e o Status é
+     "Aguardando definição de avaliadores"
 
-   Um projeto que enviou os dois tipos de arquivo no mês entra nas duas listas.
+   O Status resolve o caso de projetos que, no mesmo mês, enviaram uma nova versão do
+   arquivo de projeto e também o relatório final. Projetos com outros Status não entram
+   em nenhuma das listas.
 4. As duplicidades são eliminadas pelo código do projeto. Fica a primeira ocorrência,
    na ordem do log.
 
