@@ -16,15 +16,20 @@ Passos:
        - Iniciados (cadastrados): contém "_PROJETO_" e Status "Em execução"
        - Finalizados: contém "_RELATORIOFINAL" e Status
          "Aguardando definição de avaliadores"
-     O Status separa os projetos que, no mesmo mês, enviaram nova versão do
-     arquivo de projeto e também o relatório final.
+     Projeto que enviou "_PROJETO_" e "_RELATORIOFINAL" no mesmo mês não conta
+     como cadastrado: o arquivo de projeto é só uma nova versão.
   4. Elimina duplicidades pelo código do projeto (fica a primeira ocorrência,
      na ordem do log).
+  5. Pendências: projetos que enviaram "_RELATORIOFINAL" no mês mas continuam
+     "Em execução" (o usuário não alterou o status). A aba mostra quais
+     arquivos do relatório final foram enviados no mês e quais faltaram
+     (5 arquivos; 4 para Educacional e Gestão Energética Municipal, sem M&V).
+     Arquivos enviados em meses anteriores não aparecem no log do mês.
 
 Saídas (na pasta escolhida, padrão: a pasta do Log):
   - Projetos_Cadastrados_<Mes>_<Ano>.xlsx
   - Projetos_Finalizados_<Mes>_<Ano>.xlsx
-Cada arquivo tem as abas: Projetos Mesclados, Resumo e a lista do tipo.
+Cada arquivo tem as abas: Projetos Mesclados, Resumo, a lista do tipo e Pendências.
 
 Uso:
     python Coleta_Iniciados_Finalizados.py                       -> janelas para escolher os arquivos
@@ -34,6 +39,7 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import unicodedata
 from pathlib import Path
@@ -46,6 +52,14 @@ PADRAO_INICIADO = "_PROJETO_"
 PADRAO_FINALIZADO = "_RELATORIOFINAL"
 STATUS_INICIADO = "Em execução"
 STATUS_FINALIZADO = "Aguardando definição de avaliadores"
+
+# Arquivos do relatório final (tipo no nome do arquivo + extensão)
+DOCS_RELATORIO_FINAL = ["RELATORIOFINALPROJETO.xml", "RELATORIOFINALPROJETO.pdf",
+                        "RELATORIOAUDITORIAPROJETO.xml", "RELATORIOAUDITORIAPROJETO.pdf",
+                        "RELATORIOMEV.pdf"]
+DOC_MEV = "RELATORIOMEV.pdf"
+TIPOLOGIAS_SEM_MEV = {"educacional", "gestao energetica municipal"}
+RE_ARQUIVO = re.compile(r"Nome_Arquivo:\s*APLPEE\d+_([A-Z]+)_\d+_S\d+\.(\w+)", re.I)
 
 MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho",
          "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
@@ -66,6 +80,14 @@ LARGURAS = {"Data": 19, "Distribuidora": 18, "Codigo do Projeto": 23,
             "RCB Global": 12, "Energia Economizada MWh/Ano": 20,
             "Demanda Retirada na Ponta KW": 23, "Status": 34, "Executado": 11,
             COL_ACAO: 95}
+
+COLUNAS_PENDENCIAS = ["Distribuidora", "Codigo do Projeto", "Titulo do Projeto", "Tipologia",
+                      "Status", "Executado", "Último envio no mês", "Arquivos exigidos",
+                      "Enviados no mês", "Arquivos enviados", "Arquivos faltantes no mês",
+                      "Nova versão da proposta no mês"]
+LARGURAS.update({"Último envio no mês": 19, "Arquivos exigidos": 11, "Enviados no mês": 11,
+                 "Arquivos enviados": 60, "Arquivos faltantes no mês": 45,
+                 "Nova versão da proposta no mês": 16})
 
 COR_CABECALHO = "FF123B66"
 
@@ -132,10 +154,51 @@ def simplifica(texto) -> str:
     return " ".join("".join(c for c in t if not unicodedata.combining(c)).lower().split())
 
 
-def classifica(m: pd.DataFrame, padrao: str, status: str) -> pd.DataFrame:
-    tem_arquivo = m[COL_ACAO].fillna("").str.upper().str.contains(padrao, regex=False)
-    tem_status = m["Status"].map(simplifica) == simplifica(status)
-    return m[tem_arquivo & tem_status].drop_duplicates("_cod")
+def tem_arquivo(m: pd.DataFrame, padrao: str) -> pd.Series:
+    return m[COL_ACAO].fillna("").str.upper().str.contains(padrao, regex=False)
+
+
+def tem_status(m: pd.DataFrame, status: str) -> pd.Series:
+    return m["Status"].map(simplifica) == simplifica(status)
+
+
+def classifica(m: pd.DataFrame, padrao: str, status: str,
+               excluir: set | None = None) -> pd.DataFrame:
+    sel = m[tem_arquivo(m, padrao) & tem_status(m, status)]
+    if excluir:
+        sel = sel[~sel["_cod"].isin(excluir)]
+    return sel.drop_duplicates("_cod")
+
+
+def documento(acao) -> str | None:
+    """'...Nome_Arquivo:APLPEE00405_RELATORIOMEV_0147_S01.pdf...' -> 'RELATORIOMEV.pdf'"""
+    r = RE_ARQUIVO.search(str(acao)) if pd.notna(acao) else None
+    return f"{r.group(1).upper()}.{r.group(2).lower()}" if r else None
+
+
+def pendencias(m: pd.DataFrame) -> pd.DataFrame:
+    """Enviaram relatório final no mês, mas o Status continua 'Em execução'."""
+    codigos = m.loc[tem_arquivo(m, PADRAO_FINALIZADO) & tem_status(m, STATUS_INICIADO), "_cod"].unique()
+    linhas = []
+    for cod in codigos:
+        g = m[m["_cod"] == cod]
+        p = g.iloc[0]
+        exigidos = list(DOCS_RELATORIO_FINAL)
+        if simplifica(p["Tipologia"]) in TIPOLOGIAS_SEM_MEV:
+            exigidos.remove(DOC_MEV)
+        enviados = set(g[COL_ACAO].map(documento).dropna())
+        ok = [d for d in exigidos if d in enviados]
+        falta = [d for d in exigidos if d not in enviados]
+        linhas.append({
+            "Distribuidora": p["Distribuidora"], "Codigo do Projeto": p["Codigo do Projeto"],
+            "Titulo do Projeto": p["Titulo do Projeto"], "Tipologia": p["Tipologia"],
+            "Status": p["Status"], "Executado": p["Executado"],
+            "Último envio no mês": g["Data"].max(),
+            "Arquivos exigidos": len(exigidos), "Enviados no mês": len(ok),
+            "Arquivos enviados": ", ".join(ok), "Arquivos faltantes no mês": ", ".join(falta),
+            "Nova versão da proposta no mês": "Sim" if tem_arquivo(g, PADRAO_INICIADO).any() else "Não",
+        })
+    return pd.DataFrame(linhas, columns=COLUNAS_PENDENCIAS)
 
 
 def descobre_periodo(m: pd.DataFrame, log_path: Path) -> tuple[str, int]:
@@ -156,7 +219,7 @@ def formata_tabela(ws, colunas: list[str], n_linhas: int, linha_cab: int = 1) ->
         cel.alignment = Alignment(wrap_text=True, vertical="center")
         ws.column_dimensions[get_column_letter(j)].width = LARGURAS.get(nome, 15)
         fmt = ("#,##0.00" if nome in COLS_NUMERICAS
-               else "dd/mm/yyyy hh:mm:ss" if nome == "Data" else None)
+               else "dd/mm/yyyy hh:mm:ss" if nome in ("Data", "Último envio no mês") else None)
         if fmt:
             for i in range(linha_cab + 1, linha_cab + n_linhas + 1):
                 ws.cell(row=i, column=j).number_format = fmt
@@ -164,8 +227,8 @@ def formata_tabela(ws, colunas: list[str], n_linhas: int, linha_cab: int = 1) ->
 
 
 def escreve_arquivo(destino: Path, mesclado: pd.DataFrame, resumo: dict,
-                    lista: pd.DataFrame, aba_lista: str, titulo: str, padrao: str,
-                    status: str) -> None:
+                    lista: pd.DataFrame, aba_lista: str, titulo: str, criterio: str,
+                    pend: pd.DataFrame) -> None:
     mesclado = mesclado[COLUNAS]
     lista = lista[COLUNAS]
     with pd.ExcelWriter(destino, engine="openpyxl") as xw:
@@ -174,8 +237,9 @@ def escreve_arquivo(destino: Path, mesclado: pd.DataFrame, resumo: dict,
 
         linhas = list(resumo.items()) + [
             (f"{titulo} (códigos distintos)", len(lista)),
+            ("Pendências (relatório final enviado, Status ainda Em execução)", len(pend)),
             ("Critério de mescla", "Igualdade exata do código após remoção de espaços e padronização de maiúsculas"),
-            ("Critério de classificação", f'Nome do arquivo na coluna Ação contém "{padrao}" e Status = "{status}"'),
+            ("Critério de classificação", criterio),
             ("Duplicidades", "Na aba Projetos Mesclados cada ação é preservada; "
                              f"na aba {aba_lista} fica a primeira ocorrência de cada código"),
         ]
@@ -195,6 +259,11 @@ def escreve_arquivo(destino: Path, mesclado: pd.DataFrame, resumo: dict,
         total = ws.cell(row=len(lista) + 3, column=2, value="Total Geral")
         total.font = Font(bold=True)
         ws.cell(row=len(lista) + 3, column=3, value=len(lista)).font = Font(bold=True)
+
+        pend.to_excel(xw, sheet_name="Pendências", index=False)
+        ws = xw.sheets["Pendências"]
+        formata_tabela(ws, COLUNAS_PENDENCIAS, len(pend))
+        ws.auto_filter.ref = f"A1:{get_column_letter(len(COLUNAS_PENDENCIAS))}{len(pend) + 1}"
 
 
 # ------------------------------------------------------------------ Entrada
@@ -233,8 +302,13 @@ def main(argv: list[str] | None = None) -> int:
     rel = le_planilha(rel_path, [REL_CODIGO])
     mesclado, resumo = mescla(log, rel)
 
-    iniciados = classifica(mesclado, PADRAO_INICIADO, STATUS_INICIADO)
+    com_relatorio_final = set(mesclado.loc[tem_arquivo(mesclado, PADRAO_FINALIZADO), "_cod"])
+    iniciados_todos = classifica(mesclado, PADRAO_INICIADO, STATUS_INICIADO)
+    iniciados = classifica(mesclado, PADRAO_INICIADO, STATUS_INICIADO, excluir=com_relatorio_final)
     finalizados = classifica(mesclado, PADRAO_FINALIZADO, STATUS_FINALIZADO)
+    pend = pendencias(mesclado)
+    resumo["Propostas descartadas (nova versão + relatório final no mês)"] = (
+        len(iniciados_todos) - len(iniciados))
 
     mes, ano = descobre_periodo(mesclado, log_path)
     sufixo = f"{mes}_{ano}" if ano else mes
@@ -243,18 +317,21 @@ def main(argv: list[str] | None = None) -> int:
 
     arq_ini = saida / f"Projetos_Cadastrados_{sufixo}.xlsx"
     arq_fin = saida / f"Projetos_Finalizados_{sufixo}.xlsx"
-    escreve_arquivo(arq_ini, mesclado, resumo, iniciados, "Cadastrados",
-                    "Projetos iniciados", PADRAO_INICIADO, STATUS_INICIADO)
+    escreve_arquivo(arq_ini, mesclado, resumo, iniciados, "Cadastrados", "Projetos iniciados",
+                    f'Arquivo "{PADRAO_INICIADO}" e Status "{STATUS_INICIADO}", exceto projetos '
+                    f'que também enviaram "{PADRAO_FINALIZADO}" no mês', pend)
     escreve_arquivo(arq_fin, mesclado, resumo, finalizados, "Projetos Finalizados",
-                    "Projetos finalizados", PADRAO_FINALIZADO, STATUS_FINALIZADO)
+                    "Projetos finalizados",
+                    f'Arquivo "{PADRAO_FINALIZADO}" e Status "{STATUS_FINALIZADO}"', pend)
 
     for k, v in resumo.items():
         print(f"{k}: {v}")
     print(f"Projetos iniciados (cadastrados): {len(iniciados)}")
     print(f"Projetos finalizados: {len(finalizados)}")
-    ambos = set(iniciados["_cod"]) & set(finalizados["_cod"])
-    if ambos:
-        print(f"Projetos nas duas listas: {len(ambos)}")
+    print(f"Pendências: {len(pend)}")
+    for _, r in pend.iterrows():
+        print(f"  {r['Codigo do Projeto']} ({r['Distribuidora']}) - faltam no mês: "
+              f"{r['Arquivos faltantes no mês'] or 'nenhum'}")
     print(f"\nArquivos gerados:\n  {arq_ini}\n  {arq_fin}")
     return 0
 
