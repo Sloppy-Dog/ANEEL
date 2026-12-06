@@ -1,0 +1,34 @@
+# Bibliotecas necessárias para rodar TODOS os programas Python deste repositório
+# (Python 3.9 ou superior).
+#
+# Instalação, a partir da pasta raiz do repositório:
+#   python -m pip install -r requirements.txt
+#   python -m playwright install chromium
+#
+# O segundo comando baixa o navegador usado pelo Playwright; sem ele os
+# programas da automacao_opee não funcionam.
+#
+# O tkinter, usado nas interfaces gráficas, já vem com o instalador oficial
+# do Python para Windows.
+
+# Planilhas Excel (leitura e gravação) - Boletim_Trimestral e outros
+pandas>=1.5
+openpyxl>=3.1
+
+# Leitura de texto e tabelas de PDFs - Boletim_Trimestral (Projetos Avaliados)
+pdfplumber>=0.10
+
+# Geração de documentos Word (.docx) - GeraDocs_*, automacao_opee_*, gerardocs.py
+python-docx
+
+# Valores escritos por extenso nos documentos
+num2words
+
+# Automação do navegador - automacao_opee_*
+playwright
+
+# Leitura de arquivos de configuração YAML - gerardocs.py
+PyYAML
+
+# Interface gráfica moderna - automacao_opee_v1.12_Interface
+customtkinter
