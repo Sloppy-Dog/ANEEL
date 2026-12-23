@@ -1,0 +1,55 @@
+# -*- coding: utf-8 -*-
+# =============================================================================
+# GeraDocs Lote v2.1 - Cooperadas: instalação em outro computador (Windows)
+# =============================================================================
+#
+# 1. INSTALE O PYTHON (3.9 ou superior)
+#    Baixe em https://www.python.org/downloads/ e, na primeira tela do
+#    instalador, marque a opção "Add Python to PATH" (ou "Add python.exe to
+#    PATH") antes de clicar em "Install Now".
+#    O tkinter, usado na interface, já vem nesse instalador.
+#
+# 2. COPIE O PROGRAMA
+#    Copie a pasta GeraDocs_Lote_v2.1_Cooperadas INTEIRA para o computador.
+#    São indispensáveis:
+#      - GeraDocs Cooperadas.bat
+#      - Interface_GeraDocs.py
+#      - GeraDocs_Lote_v2.1_Cooperadas.py
+#      - requirements.txt (este arquivo)
+#      - pasta templates, com a subpasta cooperadas (modelos do Word)
+#    Se a pasta vier em um arquivo ZIP, extraia tudo antes de usar.
+#
+# 3. ABRA O PROGRAMA
+#    Dê dois cliques em "GeraDocs Cooperadas.bat". Na primeira vez, ele
+#    instala as bibliotecas listadas no fim deste arquivo (precisa de
+#    internet). Nas vezes seguintes, abre direto.
+#
+# -----------------------------------------------------------------------------
+# SE A INSTALAÇÃO PELO ATALHO FALHAR
+#    Abra a pasta do programa no Explorador de Arquivos, digite cmd na barra de
+#    endereço, tecle Enter e execute:
+#      python -m pip install -r requirements.txt
+#    Sem permissão de administrador, use:
+#      python -m pip install --user -r requirements.txt
+#
+# COMPUTADOR SEM INTERNET
+#    Em um computador com internet, com Windows e a mesma versão do Python,
+#    execute na pasta do programa:
+#      python -m pip wheel -r requirements.txt -w bibliotecas
+#    Copie a pasta do programa, já com a subpasta bibliotecas, e execute no
+#    outro computador:
+#      python -m pip install --no-index --find-links bibliotecas -r requirements.txt
+#
+# PROBLEMAS COMUNS
+#    "Python nao encontrado": reinstale o Python marcando "Add Python to PATH".
+#    "Falta uma biblioteca": execute o comando de instalação acima.
+#
+# O Word não é necessário para gerar os documentos, só para abri-los.
+# As instruções de uso estão no arquivo README.md.
+# =============================================================================
+
+# Leitura dos modelos e gravação dos documentos Word
+python-docx>=1.0
+
+# Valores por extenso
+num2words>=0.5.12
