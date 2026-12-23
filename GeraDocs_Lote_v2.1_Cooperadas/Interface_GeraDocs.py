@@ -3,7 +3,7 @@
 Interface gráfica - GeraDocs Lote v2.1 - Cooperadas.
 
 Guia o usuário em três passos:
-  1. escolher a pasta de entrada, com os arquivos JSON;
+  1. escolher a entrada: uma pasta com arquivos JSON ou arquivos específicos;
   2. escolher a pasta de saída, onde os documentos serão gravados;
   3. informar o avaliador (opcional) e gerar os arquivos em Word.
 
@@ -104,6 +104,10 @@ def listar_entrada(gd, pasta: Path) -> List[ItemEntrada]:
     return [analisar_json(gd, p) for p in arquivos]
 
 
+def pasta_inicial(pasta: Optional[Path]) -> str:
+    return str(pasta if pasta and pasta.is_dir() else Path.home())
+
+
 def mover_sem_sobrescrever(arquivos: List[Path], destino: Path) -> List[Path]:
     """Move os documentos; se algum nome já existir, numera todos: "nome (2).docx"."""
     destino.mkdir(parents=True, exist_ok=True)
@@ -171,6 +175,7 @@ class InterfaceGeraDocs(tk.Tk):
         self.var_entrada = tk.StringVar()
         self.var_saida = tk.StringVar()
         self.var_avaliador = tk.StringVar()
+        self.pasta_entrada: Optional[Path] = None
         self.saida_escolhida = False
         self.itens: List[ItemEntrada] = []
         self.marcados: set = set()
@@ -221,15 +226,20 @@ class InterfaceGeraDocs(tk.Tk):
         explica.bind("<Configure>", lambda e: explica.configure(wraplength=e.width - 28))
 
         # Passo 1: entrada e lista de arquivos
-        p1 = ttk.LabelFrame(raiz, text=" 1. Pasta de entrada (arquivos JSON) ",
+        p1 = ttk.LabelFrame(raiz, text=" 1. Entrada: pasta ou arquivos JSON ",
                             style="Passo.TLabelframe", padding=10)
         p1.grid(row=2, column=0, sticky="nsew", pady=(0, 8))
         p1.columnconfigure(0, weight=1)
         p1.rowconfigure(1, weight=1)
         ttk.Entry(p1, textvariable=self.var_entrada, state="readonly").grid(
             row=0, column=0, sticky="ew", padx=(0, 8))
-        self.btn_entrada = ttk.Button(p1, text="Escolher pasta…", command=self._escolhe_entrada)
-        self.btn_entrada.grid(row=0, column=1, columnspan=2)
+        botoes = ttk.Frame(p1)
+        botoes.grid(row=0, column=1, columnspan=2)
+        self.btn_arquivo = ttk.Button(botoes, text="Escolher arquivo…",
+                                      command=self._escolhe_arquivos)
+        self.btn_arquivo.pack(side="left", padx=(0, 6))
+        self.btn_entrada = ttk.Button(botoes, text="Escolher pasta…", command=self._escolhe_entrada)
+        self.btn_entrada.pack(side="left")
         colunas = (("gerar", "Gerar", 50), ("arquivo", "Arquivo", 230), ("tipo", "Tipo", 195),
                    ("empresa", "Empresa", 130), ("situacao", "Situação", 150))
         self.tabela = ttk.Treeview(p1, columns=[c[0] for c in colunas], show="headings",
@@ -246,7 +256,7 @@ class InterfaceGeraDocs(tk.Tk):
         self.tabela.bind("<Button-1>", self._clique_tabela)
         self.tabela.bind("<space>", lambda _: self._alterna(self.tabela.focus()))
         self.tabela.bind("<<TreeviewSelect>>", self._mostra_problema)
-        self.lbl_lista = ttk.Label(p1, text="Escolha a pasta para ver os arquivos.",
+        self.lbl_lista = ttk.Label(p1, text="Escolha um arquivo JSON, ou a pasta para ver todos.",
                                    style="Dica.TLabel")
         self.lbl_lista.grid(row=2, column=0, columnspan=3, sticky="w")
 
@@ -303,9 +313,17 @@ class InterfaceGeraDocs(tk.Tk):
     # --------------------------------------------------------------- escolhas
     def _escolhe_entrada(self) -> None:
         pasta = filedialog.askdirectory(parent=self, title="Pasta com os arquivos JSON",
-                                        initialdir=self.var_entrada.get() or str(Path.home()))
+                                        initialdir=pasta_inicial(self.pasta_entrada))
         if pasta:
             self.definir_entrada(Path(pasta))
+
+    def _escolhe_arquivos(self) -> None:
+        nomes = filedialog.askopenfilenames(
+            parent=self, title="Arquivo JSON (use Ctrl para escolher mais de um)",
+            initialdir=pasta_inicial(self.pasta_entrada),
+            filetypes=[("Arquivos JSON", "*.json"), ("Todos os arquivos", "*.*")])
+        if nomes:
+            self.definir_arquivos([Path(n) for n in nomes])
 
     def definir_entrada(self, pasta: Path) -> None:
         try:
@@ -313,7 +331,20 @@ class InterfaceGeraDocs(tk.Tk):
         except OSError as e:
             messagebox.showerror(TITULO, f"Não foi possível ler a pasta:\n{e}", parent=self)
             return
-        self.var_entrada.set(str(pasta))
+        self._mostra_itens(itens, pasta, str(pasta))
+
+    def definir_arquivos(self, caminhos: List[Path]) -> None:
+        """Usa só os arquivos escolhidos, sem listar o restante da pasta."""
+        pasta = caminhos[0].parent
+        texto = (str(caminhos[0]) if len(caminhos) == 1
+                 else f"{pasta}  ({len(caminhos)} arquivos escolhidos)")
+        self._mostra_itens([analisar_json(self.gd, c) for c in caminhos], pasta, texto)
+
+    def _mostra_itens(self, itens: List[ItemEntrada], pasta: Path, texto: str) -> None:
+        self.pasta_entrada = pasta
+        self.var_entrada.set(texto)
+        self.lbl_status.configure(text="")
+        self.barra.configure(value=0)
         if not self.saida_escolhida:
             self.var_saida.set(str(pasta / PASTA_SAIDA_PADRAO))
         self.itens = itens
@@ -362,7 +393,7 @@ class InterfaceGeraDocs(tk.Tk):
 
     def _escolhe_saida(self) -> None:
         pasta = filedialog.askdirectory(parent=self, title="Pasta onde gravar os documentos",
-                                        initialdir=self.var_entrada.get() or str(Path.home()))
+                                        initialdir=pasta_inicial(self.pasta_entrada))
         if pasta:
             self.var_saida.set(str(Path(pasta)))
             self.saida_escolhida = True
@@ -371,7 +402,7 @@ class InterfaceGeraDocs(tk.Tk):
     def _atualiza_botao(self) -> None:
         pronto = bool(self.marcados and self.var_saida.get()) and not self._rodando
         self.btn_gerar.configure(state="normal" if pronto else "disabled")
-        for botao in (self.btn_entrada, self.btn_saida):
+        for botao in (self.btn_arquivo, self.btn_entrada, self.btn_saida):
             botao.configure(state="disabled" if self._rodando else "normal")
 
     # ---------------------------------------------------------------- geração

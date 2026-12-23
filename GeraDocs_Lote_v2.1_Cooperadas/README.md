@@ -10,9 +10,10 @@ projetos **aprovados e sem glosa**. Aceita:
 
 1. No Windows, dê dois cliques em `GeraDocs Cooperadas.bat`. Na primeira vez, ele instala as
    bibliotecas necessárias (é preciso ter o Python 3.9 ou superior).
-2. Escolha a **pasta de entrada**. Os arquivos JSON aparecem na lista, já conferidos; os que têm
-   problema ficam em vermelho, com o motivo no quadro de baixo. As subpastas não são lidas.
-3. Escolha a **pasta de saída**. A sugestão é a subpasta `Documentos Word` da pasta de entrada.
+2. Escolha a **entrada**: "Escolher arquivo…" para um JSON específico (ou vários, com Ctrl) ou
+   "Escolher pasta…" para todos os JSONs de uma pasta, sem as subpastas. Os arquivos aparecem na
+   lista, já conferidos; os que têm problema ficam em vermelho, com o motivo no quadro de baixo.
+3. Escolha a **pasta de saída**. A sugestão é a subpasta `Documentos Word`, na pasta dos JSONs.
 4. Informe o **avaliador**, que aparece no nome dos documentos. Em branco, vale o nome indicado no
    campo `avaliador` do JSON ou no nome do arquivo (Sheyla ou Felipe).
 5. Clique em **Gerar documentos**.
