@@ -1,7 +1,14 @@
 # -*- coding: utf-8 -*-
-"""GeraDocs Lote v2.0.
+"""GeraDocs Lote v2.0.1.
 
-Mudancas da v2.0 (nova versao principal: altera a estrutura da Nota Tecnica):
+Mudancas da v2.0.1:
+1. Nova opcao --avaliador para informar o nome usado nos nomes dos arquivos
+   (ex.: --avaliador Sheyla). Tem prioridade sobre o JSON.
+2. Se o avaliador nao for informado nem identificado no JSON ou no nome do
+   arquivo, o programa pergunta o nome antes de gerar os documentos. Com Enter
+   em branco, ou em execucao sem terminal, continua usando "Avaliador".
+
+Historico da v2.0 (nova versao principal: altera a estrutura da Nota Tecnica):
 1. A tabela de analise da Nota Tecnica deixa de ganhar uma linha por projeto.
    Agora a tabela inteira do modelo (cabecalho, linha de dados e linha de
    sumario) e replicada, gerando uma tabela independente para cada projeto.
@@ -59,6 +66,7 @@ import copy
 import json
 import logging
 import re
+import sys
 import unicodedata
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -76,7 +84,7 @@ try:
 except ImportError:
     num2words = None
 
-VERSAO = "2.0"
+VERSAO = "2.0.1"
 MAX_PROJETOS = 100
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_DATA_DIR = BASE_DIR / "data"
@@ -559,15 +567,34 @@ def remover_negrito_segunda_pagina_despacho(doc: DocxDocument) -> None:
         )
 
 
-def identificar_avaliador(dados: Mapping[str, Any], json_path: Path) -> str:
+def perguntar_avaliador() -> str:
+    """Pergunta o nome do avaliador; devolve "" se nao houver terminal ou resposta."""
+    if sys.stdin is None or not sys.stdin.isatty():
+        return ""
+    sugestoes = ", ".join(AVALIADORES_CONHECIDOS)
+    try:
+        resposta = input(f"Nome do avaliador (ex.: {sugestoes}; "
+                         f"Enter = {AVALIADOR_PADRAO}): ")
+    except EOFError:
+        return ""
+    return resposta.strip()
+
+
+def identificar_avaliador(dados: Mapping[str, Any], json_path: Path,
+                          informado: Optional[str] = None) -> str:
     """Obtem o nome do avaliador para compor os nomes dos arquivos.
 
     Ordem de busca:
-    1. Campo "avaliador" na raiz do JSON (qualquer nome e aceito).
-    2. Nome de um avaliador conhecido (Sheyla, Felipe) no nome do arquivo JSON,
+    1. Nome informado na opcao --avaliador.
+    2. Campo "avaliador" na raiz do JSON (qualquer nome e aceito).
+    3. Nome de um avaliador conhecido (Sheyla, Felipe) no nome do arquivo JSON,
        sem diferenciar maiusculas/minusculas nem acentos.
+    4. Pergunta ao usuario, quando ha terminal.
     Se nada for encontrado, usa "Avaliador" e registra um aviso.
     """
+    if informado and informado.strip():
+        return informado.strip()
+
     for key, value in dados.items():
         if normalize_key(key) == "avaliador" and display_text(value).strip():
             return display_text(value).strip()
@@ -578,11 +605,13 @@ def identificar_avaliador(dados: Mapping[str, Any], json_path: Path) -> str:
     if len(encontrados) == 1:
         return encontrados[0]
     if len(encontrados) > 1:
-        LOGGER.warning("Mais de um avaliador no nome do JSON (%s); usando %r.",
-                       ", ".join(encontrados), AVALIADOR_PADRAO)
-    else:
-        LOGGER.warning("Avaliador nao identificado no JSON nem no nome do arquivo; "
-                       "usando %r.", AVALIADOR_PADRAO)
+        LOGGER.warning("Mais de um avaliador no nome do JSON: %s.", ", ".join(encontrados))
+
+    resposta = perguntar_avaliador()
+    if resposta:
+        return resposta
+    LOGGER.warning("Avaliador nao identificado; usando %r. Informe o nome com "
+                   "--avaliador ou no campo \"avaliador\" do JSON.", AVALIADOR_PADRAO)
     return AVALIADOR_PADRAO
 
 
@@ -664,12 +693,13 @@ def gerar_despacho(dados, projetos, template_path: Path, output_dir: Path,
     save_checked(doc, path, "Despacho consolidado")
     return path
 
-def gerar_todos(json_path: Path, templates_dir: Path, output_dir: Path) -> Dict[str, Any]:
+def gerar_todos(json_path: Path, templates_dir: Path, output_dir: Path,
+                avaliador: Optional[str] = None) -> Dict[str, Any]:
     dados = carregar_json(json_path)
     projetos = extrair_projetos(dados)
     LOGGER.info("JSON carregado: %s", json_path)
     LOGGER.info("Projetos identificados: %d", len(projetos))
-    avaliador = identificar_avaliador(dados, json_path)
+    avaliador = identificar_avaliador(dados, json_path, avaliador)
     LOGGER.info("Avaliador: %s", avaliador)
     nt = gerar_nota_tecnica(dados, projetos, templates_dir / NT_TEMPLATE, output_dir, avaliador)
     oficio = gerar_oficio(dados, projetos, templates_dir / OFICIO_TEMPLATE, output_dir, avaliador)
@@ -685,6 +715,11 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--templates", type=Path, default=DEFAULT_TEMPLATES_DIR)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT_DIR)
+    parser.add_argument(
+        "--avaliador", default=None,
+        help="Nome do avaliador nos nomes dos arquivos. Se omitido, e lido do JSON "
+             "ou do nome do arquivo; se nao for encontrado, o programa pergunta."
+    )
     return parser.parse_args()
 
 
@@ -692,7 +727,7 @@ def main() -> int:
     args = parse_args()
     try:
         json_path = args.json if args.json is not None else localizar_json_consolidado(DEFAULT_DATA_DIR)
-        result = gerar_todos(json_path, args.templates, args.output)
+        result = gerar_todos(json_path, args.templates, args.output, args.avaliador)
     except Exception as exc:
         LOGGER.exception("Falha na geracao: %s", exc)
         return 1
