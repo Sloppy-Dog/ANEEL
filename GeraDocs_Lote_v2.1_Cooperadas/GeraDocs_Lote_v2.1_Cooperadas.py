@@ -26,6 +26,8 @@ Mudancas da v2.1 - Cooperadas:
    arquivo, o programa pergunta o nome antes de gerar os documentos. Com Enter
    em branco, ou em execucao sem terminal, continua usando "Avaliador".
 9. Interface grafica em Interface_GeraDocs.py (atalho GeraDocs Cooperadas.bat).
+10. Nos projetos cooperados, o nome dos arquivos comeca pelo tipo do documento e
+    pelo codigo do projeto (ex.: NT_PE-06585-0020-2012_0XXX_...).
 
 Historico da v2.0 (nova versao principal: altera a estrutura da Nota Tecnica):
 1. A tabela de analise da Nota Tecnica deixa de ganhar uma linha por projeto.
@@ -1144,6 +1146,15 @@ def repetir_enderecamento_oficio(doc: DocxDocument, dados_coop: Mapping[str, Any
         return
 
 
+def nome_cooperado(tipo: str, codigo: Any, nome_lote: str) -> str:
+    """Nome do lote com o tipo e o codigo do projeto no lugar do inicio.
+
+    Ex.: NT_PE-06585-0020-2012_0XXX_Sheyla_EMG_48547.XXXXXXXX-00-PEE.docx
+    """
+    restante = nome_lote[nome_lote.index("_0XXX_"):]
+    return f"{tipo}_{codigo_para_nome(codigo)}{restante}"
+
+
 def gerar_cooperado(dados: Mapping[str, Any], templates_dir: Path, output_dir: Path,
                     json_path: Path, avaliador: Optional[str]) -> Dict[str, Any]:
     """Gera NT, Oficio e Despacho de um projeto com proponente e N cooperadas."""
@@ -1157,14 +1168,14 @@ def gerar_cooperado(dados: Mapping[str, Any], templates_dir: Path, output_dir: P
             campos[campo] = ""
 
     documentos = {
-        "nota_tecnica": (NT_TEMPLATE, nome_nt, "Nota Tecnica"),
-        "oficio": (OFICIO_TEMPLATE, nome_oficio, "Oficio"),
-        "despacho": (DESPACHO_TEMPLATE, nome_despacho, "Despacho"),
+        "nota_tecnica": (NT_TEMPLATE, nome_nt, "NT", "Nota Tecnica"),
+        "oficio": (OFICIO_TEMPLATE, nome_oficio, "Oficio", "Oficio"),
+        "despacho": (DESPACHO_TEMPLATE, nome_despacho, "Despacho", "Despacho"),
     }
-    for template, _, _ in documentos.values():
+    for template, *_ in documentos.values():
         require_template(templates_dir / template)
     gerados: Dict[str, Any] = {}
-    for chave, (template, nomear, descricao) in documentos.items():
+    for chave, (template, nomear, tipo, descricao) in documentos.items():
         doc = Document(templates_dir / template)
         if chave == "oficio":
             repetir_enderecamento_oficio(doc, dados_coop)
@@ -1177,7 +1188,8 @@ def gerar_cooperado(dados: Mapping[str, Any], templates_dir: Path, output_dir: P
                     manter_tabela_na_mesma_pagina(table)
         for part in iter_document_parts(doc):
             preencher_paragrafos(part, campos, cooperadas)
-        path = output_dir / nomear(campos["sigla"], nome)
+        path = output_dir / nome_cooperado(tipo, campos["codigo_projeto"],
+                                           nomear(campos["sigla"], nome))
         save_checked(doc, path, descricao)
         gerados[chave] = path
     return gerados

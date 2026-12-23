@@ -20,6 +20,12 @@ projetos **aprovados e sem glosa**. Aceita:
 Com mais de um JSON, cada um ganha uma subpasta com o seu nome. Documentos que já existem não são
 substituídos: os novos recebem um número, como `(2)`.
 
+## Nomes dos documentos
+
+- Projeto cooperado: `NT_PE-06585-0020-2012_0XXX_Sheyla_EMG_48547.XXXXXXXX-00-PEE.docx`, e o mesmo com
+  `Oficio` e `Despacho` no lugar de `NT`. No código do projeto, a barra vira hífen.
+- Lote: `PE_Nota_Tecnica_0XXX_Sheyla_EMG_48547.XXXXXXXX-00-PEE.docx`, como na v2.0.
+
 ## Uso pela linha de comando
 
 ```
