@@ -25,6 +25,7 @@ Mudancas da v2.1 - Cooperadas:
 8. Se o avaliador nao for informado nem identificado no JSON ou no nome do
    arquivo, o programa pergunta o nome antes de gerar os documentos. Com Enter
    em branco, ou em execucao sem terminal, continua usando "Avaliador".
+9. Interface grafica em Interface_GeraDocs.py (atalho GeraDocs Cooperadas.bat).
 
 Historico da v2.0 (nova versao principal: altera a estrutura da Nota Tecnica):
 1. A tabela de analise da Nota Tecnica deixa de ganhar uma linha por projeto.
@@ -638,6 +639,20 @@ def perguntar_avaliador() -> str:
     return resposta.strip()
 
 
+def detectar_avaliador(dados: Mapping[str, Any], json_path: Path) -> str:
+    """Avaliador indicado no JSON ou no nome do arquivo; "" se nao houver."""
+    for key, value in dados.items():
+        if normalize_key(key) == "avaliador" and display_text(value).strip():
+            return display_text(value).strip()
+
+    nome_arquivo = normalize_label(json_path.stem)
+    encontrados = [nome for nome in AVALIADORES_CONHECIDOS
+                   if re.search(rf"(?<![a-z]){normalize_label(nome)}(?![a-z])", nome_arquivo)]
+    if len(encontrados) > 1:
+        LOGGER.warning("Mais de um avaliador no nome do JSON: %s.", ", ".join(encontrados))
+    return encontrados[0] if len(encontrados) == 1 else ""
+
+
 def identificar_avaliador(dados: Mapping[str, Any], json_path: Path,
                           informado: Optional[str] = None) -> str:
     """Obtem o nome do avaliador para compor os nomes dos arquivos.
@@ -653,17 +668,9 @@ def identificar_avaliador(dados: Mapping[str, Any], json_path: Path,
     if informado and informado.strip():
         return informado.strip()
 
-    for key, value in dados.items():
-        if normalize_key(key) == "avaliador" and display_text(value).strip():
-            return display_text(value).strip()
-
-    nome_arquivo = normalize_label(json_path.stem)
-    encontrados = [nome for nome in AVALIADORES_CONHECIDOS
-                   if re.search(rf"(?<![a-z]){normalize_label(nome)}(?![a-z])", nome_arquivo)]
-    if len(encontrados) == 1:
-        return encontrados[0]
-    if len(encontrados) > 1:
-        LOGGER.warning("Mais de um avaliador no nome do JSON: %s.", ", ".join(encontrados))
+    detectado = detectar_avaliador(dados, json_path)
+    if detectado:
+        return detectado
 
     resposta = perguntar_avaliador()
     if resposta:

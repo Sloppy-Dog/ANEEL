@@ -1,0 +1,8 @@
+# Bibliotecas usadas pelos programas desta pasta (Python 3.9 ou superior).
+# Instalação:  python -m pip install -r requirements.txt
+#
+# python-docx: leitura dos modelos e gravação dos documentos Word
+# num2words: valores por extenso
+# O tkinter, usado na interface, já vem com o instalador oficial do Python para Windows.
+python-docx
+num2words
