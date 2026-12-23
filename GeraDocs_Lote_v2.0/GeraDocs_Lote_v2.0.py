@@ -1,9 +1,15 @@
 # -*- coding: utf-8 -*-
-"""GeraDocs Lote v2.1.0.
+"""GeraDocs Lote v2.1.1.
 
 Uso exclusivo para projetos aprovados e sem glosa.
 
-Mudancas da v2.1.0:
+Mudancas da v2.1.1:
+1. Novos modelos de NT e Despacho em templates/cooperadas, com os campos
+   {{ sigla_n }} e {{ cnpj_n }} (sigla e CNPJ de cada cooperada).
+2. O extrato do Despacho traz o nome e o CNPJ de todas as cooperadas; por isso o
+   CNPJ passa a ser obrigatorio na lista "cooperadas" do JSON.
+
+Historico da v2.1.0:
 1. Projetos cooperados: aceita o JSON final de um projeto com uma proponente e
    N cooperadas e preenche os modelos de templates/cooperadas. O tipo de JSON e
    reconhecido automaticamente; os lotes (blocos projeto_N) seguem como antes.
@@ -103,7 +109,7 @@ try:
 except ImportError:
     num2words = None
 
-VERSAO = "2.1.0"
+VERSAO = "2.1.1"
 MAX_PROJETOS = 100
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_DATA_DIR = BASE_DIR / "data"
@@ -798,11 +804,11 @@ def extrair_cooperadas(dados: Mapping[str, Any]) -> List[Dict[str, str]]:
             raise CooperadasError(f"A cooperada {posicao} deve ser um objeto JSON.")
         campos = {re.sub(r"_(?:n|\d+)$", "", normalize_key(k)): display_text(v).strip()
                   for k, v in item.items()}
-        for campo in ("nome", "sigla"):
+        for campo in ("nome", "sigla", "cnpj"):
             if not campos.get(campo):
                 raise CooperadasError(f"A cooperada {posicao} esta sem o campo {campo}.")
         cooperadas.append({"nome": campos["nome"], "sigla": campos["sigla"],
-                           "cnpj": campos.get("cnpj", "")})
+                           "cnpj": campos["cnpj"]})
     informado = display_text(dados.get("n_cooperadas")).strip()
     if informado and informado != str(len(cooperadas)):
         raise CooperadasError(f"n_cooperadas informa {informado}, mas a lista cooperadas "
@@ -1025,16 +1031,20 @@ def listar_em_texto(itens: Sequence[str]) -> str:
     return itens[0] if len(itens) == 1 else ", ".join(itens[:-1]) + " e " + itens[-1]
 
 
+# Nome da cooperada seguido da sigla ("Nome - SIGLA") ou do CNPJ ("Nome, CNPJ: N").
+# O trecho inteiro e repetido para cada cooperada.
 SIGLA_COOPERADA_PATTERN = re.compile(
-    r"{{\s*empresa_cooperada\s*}}(\s*[-\u2013\u2014]\s*){{\s*sigla\s*}}")
+    r"{{\s*empresa_cooperada\s*}}(\s*[-\u2013\u2014]\s*){{\s*sigla(?:_n)?\s*}}")
+CNPJ_COOPERADA_PATTERN = re.compile(
+    r"{{\s*empresa_cooperada\s*}}(\s*,?\s*CNPJ\s*:?\s*){{\s*cnpj_n\s*}}", re.IGNORECASE)
 
 
 def substituir_nos_runs(paragraph: Paragraph, campos: Mapping[str, str],
                         cooperadas: Sequence[Mapping[str, str]]) -> None:
     """Substitui os campos sem alterar a formatacao (negrito) do restante do texto.
 
-    {{ sigla }} logo apos {{ empresa_cooperada }} e a sigla da cooperada; nos
-    demais casos, e a da proponente.
+    {{ sigla }} logo apos {{ empresa_cooperada }} e a sigla da cooperada, assim
+    como {{ sigla_n }}; nos demais casos, {{ sigla }} e a da proponente.
     """
     runs = paragraph.runs
     texto = "".join(run.text for run in runs)
@@ -1042,10 +1052,13 @@ def substituir_nos_runs(paragraph: Paragraph, campos: Mapping[str, str],
         return
     normalizados = {normalize_key(k): v for k, v in campos.items()}
     normalizados["empresa_cooperada"] = listar_em_texto([c["nome"] for c in cooperadas])
+    normalizados["sigla_n"] = listar_em_texto([c["sigla"] for c in cooperadas])
+    normalizados["cnpj_n"] = listar_em_texto([c["cnpj"] for c in cooperadas])
     trocas: List[Tuple[int, int, str]] = []
-    for m in SIGLA_COOPERADA_PATTERN.finditer(texto):
-        trocas.append((m.start(), m.end(), listar_em_texto(
-            [f"{c['nome']}{m.group(1)}{c['sigla']}" for c in cooperadas])))
+    for pattern, campo in ((SIGLA_COOPERADA_PATTERN, "sigla"), (CNPJ_COOPERADA_PATTERN, "cnpj")):
+        for m in pattern.finditer(texto):
+            trocas.append((m.start(), m.end(), listar_em_texto(
+                [f"{c['nome']}{m.group(1)}{c[campo]}" for c in cooperadas])))
     for m in PLACEHOLDER_PATTERN.finditer(texto):
         chave = normalize_key(m.group(1))
         if chave in normalizados and not any(a <= m.start() < b for a, b, _ in trocas):
