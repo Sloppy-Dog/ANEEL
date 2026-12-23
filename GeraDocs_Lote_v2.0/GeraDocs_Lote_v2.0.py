@@ -1,39 +1,7 @@
 # -*- coding: utf-8 -*-
-"""GeraDocs Lote v2.1.1.
+"""GeraDocs Lote v2.0.
 
-Uso exclusivo para projetos aprovados e sem glosa.
-
-Mudancas da v2.1.1:
-1. Novos modelos de NT e Despacho em templates/cooperadas, com os campos
-   {{ sigla_n }} e {{ cnpj_n }} (sigla e CNPJ de cada cooperada).
-2. O extrato do Despacho traz o nome e o CNPJ de todas as cooperadas; por isso o
-   CNPJ passa a ser obrigatorio na lista "cooperadas" do JSON.
-
-Historico da v2.1.0:
-1. Projetos cooperados: aceita o JSON final de um projeto com uma proponente e
-   N cooperadas e preenche os modelos de templates/cooperadas. O tipo de JSON e
-   reconhecido automaticamente; os lotes (blocos projeto_N) seguem como antes.
-2. Nome e sigla das cooperadas vem da lista "cooperadas". O valor de cada
-   empresa e lido no texto, primeiro no bloco razoabilidade, e so e aceito se a
-   soma for igual ao valor reconhecido.
-3. Os campos valor_reconhecido_proponente e valor_reconhecido_cooperada_N sao
-   usados para conferir o texto. Se divergirem, nada e gerado. Se o texto nao
-   trouxer a divisao, esses campos sao usados, com um aviso.
-4. A linha COOPERADA das tabelas e o enderecamento do Oficio sao repetidos para
-   cada cooperada.
-
-Historico da v2.0.2:
-1. Trava: se algum projeto nao estiver "Aprovado" ou tiver valor glosado, nenhum
-   documento e gerado e o programa lista os projetos com problema.
-
-Historico da v2.0.1:
-1. Nova opcao --avaliador para informar o nome usado nos nomes dos arquivos
-   (ex.: --avaliador Sheyla). Tem prioridade sobre o JSON.
-2. Se o avaliador nao for informado nem identificado no JSON ou no nome do
-   arquivo, o programa pergunta o nome antes de gerar os documentos. Com Enter
-   em branco, ou em execucao sem terminal, continua usando "Avaliador".
-
-Historico da v2.0 (nova versao principal: altera a estrutura da Nota Tecnica):
+Mudancas da v2.0 (nova versao principal: altera a estrutura da Nota Tecnica):
 1. A tabela de analise da Nota Tecnica deixa de ganhar uma linha por projeto.
    Agora a tabela inteira do modelo (cabecalho, linha de dados e linha de
    sumario) e replicada, gerando uma tabela independente para cada projeto.
@@ -91,7 +59,6 @@ import copy
 import json
 import logging
 import re
-import sys
 import unicodedata
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -109,13 +76,12 @@ try:
 except ImportError:
     num2words = None
 
-VERSAO = "2.1.1"
+VERSAO = "2.0"
 MAX_PROJETOS = 100
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_DATA_DIR = BASE_DIR / "data"
 DEFAULT_TEMPLATES_DIR = BASE_DIR / "templates"
 DEFAULT_OUTPUT_DIR = BASE_DIR / "output"
-PASTA_MODELOS_COOPERADAS = "cooperadas"
 NT_TEMPLATE = "Modelo_NT.docx"
 OFICIO_TEMPLATE = "Modelo_Oficio.docx"
 DESPACHO_TEMPLATE = "Modelo_Despacho.docx"
@@ -192,8 +158,7 @@ def valor_monetario_por_extenso(value: Any) -> str:
     centavos = int((numero - Decimal(reais)) * 100)
     partes: List[str] = []
     if reais:
-        moeda = "real" if reais == 1 else "de reais" if reais % 1_000_000 == 0 else "reais"
-        partes.append(f"{num2words(reais, lang='pt_BR')} {moeda}")
+        partes.append(f"{num2words(reais, lang='pt_BR')} {'real' if reais == 1 else 'reais'}")
     if centavos:
         partes.append(f"{num2words(centavos, lang='pt_BR')} {'centavo' if centavos == 1 else 'centavos'}")
     return " e ".join(partes) if partes else "zero reais"
@@ -275,44 +240,6 @@ def extrair_projetos(dados: Mapping[str, Any]) -> List[Dict[str, Any]]:
             f"O lote contem {len(projetos)} projetos; o limite e {MAX_PROJETOS}."
         )
     return projetos
-
-
-class LoteNaoAprovadoError(ValueError):
-    """O lote tem projeto nao aprovado ou com glosa."""
-
-
-def tem_glosa(value: Any) -> bool:
-    """Indica se ha valor glosado; um texto que nao e numero conta como glosa."""
-    texto = display_text(value).replace("\xa0", " ").strip()
-    return bool(texto) and parse_decimal_br(texto) != 0
-
-
-def validar_lote_aprovado(dados: Mapping[str, Any],
-                          projetos: Sequence[Mapping[str, Any]]) -> None:
-    """Interrompe a geracao se algum projeto nao estiver aprovado ou tiver glosa.
-
-    Os modelos afirmam que todos os projetos foram aprovados, sem glosa.
-    """
-    problemas: List[str] = []
-    for projeto in projetos:
-        motivos: List[str] = []
-        recomenda = display_text(projeto.get("recomenda")).strip()
-        if not recomenda:
-            motivos.append("campo recomenda ausente ou vazio")
-        elif normalize_label(recomenda).rstrip(".") != "aprovado":
-            motivos.append(f"parecer: {recomenda}")
-        if tem_glosa(projeto.get("glosado")):
-            motivos.append(f"valor glosado: {projeto.get('glosado')}")
-        if motivos:
-            problemas.append(f"{projeto['codigo_projeto']} ({'; '.join(motivos)})")
-    if tem_glosa(dados.get("glosado_total")):
-        problemas.append(f"Total do lote (valor glosado: {dados.get('glosado_total')})")
-    if problemas:
-        raise LoteNaoAprovadoError(
-            "Nenhum documento foi gerado. Este programa aceita somente lotes com "
-            "todos os projetos aprovados e sem glosa. Verifique:\n  - "
-            + "\n  - ".join(problemas)
-        )
 
 
 def iter_paragraphs(parent: Any) -> Iterable[Paragraph]:
@@ -632,34 +559,15 @@ def remover_negrito_segunda_pagina_despacho(doc: DocxDocument) -> None:
         )
 
 
-def perguntar_avaliador() -> str:
-    """Pergunta o nome do avaliador; devolve "" se nao houver terminal ou resposta."""
-    if sys.stdin is None or not sys.stdin.isatty():
-        return ""
-    sugestoes = ", ".join(AVALIADORES_CONHECIDOS)
-    try:
-        resposta = input(f"Nome do avaliador (ex.: {sugestoes}; "
-                         f"Enter = {AVALIADOR_PADRAO}): ")
-    except EOFError:
-        return ""
-    return resposta.strip()
-
-
-def identificar_avaliador(dados: Mapping[str, Any], json_path: Path,
-                          informado: Optional[str] = None) -> str:
+def identificar_avaliador(dados: Mapping[str, Any], json_path: Path) -> str:
     """Obtem o nome do avaliador para compor os nomes dos arquivos.
 
     Ordem de busca:
-    1. Nome informado na opcao --avaliador.
-    2. Campo "avaliador" na raiz do JSON (qualquer nome e aceito).
-    3. Nome de um avaliador conhecido (Sheyla, Felipe) no nome do arquivo JSON,
+    1. Campo "avaliador" na raiz do JSON (qualquer nome e aceito).
+    2. Nome de um avaliador conhecido (Sheyla, Felipe) no nome do arquivo JSON,
        sem diferenciar maiusculas/minusculas nem acentos.
-    4. Pergunta ao usuario, quando ha terminal.
     Se nada for encontrado, usa "Avaliador" e registra um aviso.
     """
-    if informado and informado.strip():
-        return informado.strip()
-
     for key, value in dados.items():
         if normalize_key(key) == "avaliador" and display_text(value).strip():
             return display_text(value).strip()
@@ -670,13 +578,11 @@ def identificar_avaliador(dados: Mapping[str, Any], json_path: Path,
     if len(encontrados) == 1:
         return encontrados[0]
     if len(encontrados) > 1:
-        LOGGER.warning("Mais de um avaliador no nome do JSON: %s.", ", ".join(encontrados))
-
-    resposta = perguntar_avaliador()
-    if resposta:
-        return resposta
-    LOGGER.warning("Avaliador nao identificado; usando %r. Informe o nome com "
-                   "--avaliador ou no campo \"avaliador\" do JSON.", AVALIADOR_PADRAO)
+        LOGGER.warning("Mais de um avaliador no nome do JSON (%s); usando %r.",
+                       ", ".join(encontrados), AVALIADOR_PADRAO)
+    else:
+        LOGGER.warning("Avaliador nao identificado no JSON nem no nome do arquivo; "
+                       "usando %r.", AVALIADOR_PADRAO)
     return AVALIADOR_PADRAO
 
 
@@ -758,443 +664,12 @@ def gerar_despacho(dados, projetos, template_path: Path, output_dir: Path,
     save_checked(doc, path, "Despacho consolidado")
     return path
 
-# ---------------------------------------------------------------------------
-# Projetos cooperados (uma proponente e N cooperadas)
-# ---------------------------------------------------------------------------
-
-class CooperadasError(ValueError):
-    """Dados da proponente ou das cooperadas ausentes ou divergentes."""
-
-
-VALOR_PATTERN = re.compile(r"R\$\s*(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)")
-FIM_DE_FRASE = re.compile(r"(?<!S\.A)(?<!\bCia)[.!?]\s+(?=[A-Z])")
-SUFIXO_EMPRESA = re.compile(
-    r"\s*(?:[-,(]\s*)?\b(?:distribuidora de energia|distribuicao de energia|"
-    r"distribuidora|distribuicao|S\.?\s?/?A\.?|ltda\.?)\W*$", re.IGNORECASE)
-ORDINAIS = ("primeira", "segunda", "terceira", "quarta", "quinta",
-            "sexta", "setima", "oitava", "nona", "decima")
-# A divisao dos valores costuma estar na razoabilidade; os demais blocos so sao
-# consultados se ela nao for encontrada ali.
-BLOCOS_COM_VALORES = ("razoabilidade", "conclusao", "viabilidade", "regulamentacao",
-                      "beneficios", "sumario")
-
-
-def formatar_reais(valor: Decimal) -> str:
-    texto = f"{valor.quantize(Decimal('0.01')):,.2f}"
-    return "R$ " + texto.replace(",", "_").replace(".", ",").replace("_", ".")
-
-
-def eh_projeto_cooperado(dados: Mapping[str, Any]) -> bool:
-    """Reconhece o JSON de um unico projeto com cooperadas."""
-    if any(PROJECT_BLOCK_PATTERN.fullmatch(str(k).strip()) for k in dados):
-        return False
-    return (normalize_label(dados.get("cooperado")) == "sim"
-            or bool(dados.get("cooperadas")))
-
-
-def extrair_cooperadas(dados: Mapping[str, Any]) -> List[Dict[str, str]]:
-    """Le nome, sigla e CNPJ da lista cooperadas (chaves nome_n, nome_1 ou nome)."""
-    itens = dados.get("cooperadas")
-    if not isinstance(itens, list) or not itens:
-        raise CooperadasError('O projeto e cooperado, mas a lista "cooperadas" do JSON '
-                              "esta ausente ou vazia.")
-    cooperadas: List[Dict[str, str]] = []
-    for posicao, item in enumerate(itens, start=1):
-        if not isinstance(item, Mapping):
-            raise CooperadasError(f"A cooperada {posicao} deve ser um objeto JSON.")
-        campos = {re.sub(r"_(?:n|\d+)$", "", normalize_key(k)): display_text(v).strip()
-                  for k, v in item.items()}
-        for campo in ("nome", "sigla", "cnpj"):
-            if not campos.get(campo):
-                raise CooperadasError(f"A cooperada {posicao} esta sem o campo {campo}.")
-        cooperadas.append({"nome": campos["nome"], "sigla": campos["sigla"],
-                           "cnpj": campos["cnpj"]})
-    informado = display_text(dados.get("n_cooperadas")).strip()
-    if informado and informado != str(len(cooperadas)):
-        raise CooperadasError(f"n_cooperadas informa {informado}, mas a lista cooperadas "
-                              f"tem {len(cooperadas)}.")
-    return cooperadas
-
-
-def texto_para_busca(value: Any) -> str:
-    texto = strip_accents(display_text(value))
-    texto = re.sub(r"[\u2010-\u2015\u2212]", "-", texto)
-    return " ".join(texto.split())
-
-
-def nomes_da_empresa(nome: str) -> List[str]:
-    """Nome completo e nome curto (sem "Distribuidora de Energia S.A.")."""
-    completo = texto_para_busca(nome)
-    curto = completo
-    while True:
-        reduzido = SUFIXO_EMPRESA.sub("", curto).strip(" -,(")
-        if reduzido == curto or not reduzido:
-            break
-        curto = reduzido
-    return [completo] if curto == completo else [completo, curto]
-
-
-def montar_buscador_empresas(empresas: Sequence[Mapping[str, str]]):
-    """Devolve uma funcao que acha as empresas citadas em um texto.
-
-    empresas[0] e a proponente; as demais sao as cooperadas, na ordem do JSON.
-    """
-    donos: Dict[str, set] = {}
-    padroes: Dict[str, str] = {}
-
-    def incluir(chave: str, padrao: str, indice: int) -> None:
-        donos.setdefault(chave, set()).add(indice)
-        padroes[chave] = padrao
-
-    for i, empresa in enumerate(empresas):
-        for nome in nomes_da_empresa(empresa["nome"]):
-            incluir(nome.lower(), f"(?i:{re.escape(nome)})", i)
-        sigla = texto_para_busca(empresa["sigla"])
-        # A sigla diferencia maiusculas para nao casar com palavras comuns.
-        incluir("sigla:" + sigla, re.escape(sigla), i)
-    incluir("proponente", "(?i:proponente)", 0)
-    for i in range(1, len(empresas)):
-        incluir(f"cooperada {i}", rf"(?i:cooperada\s+(?:n[.o]*\s*)?0*{i})", i)
-        if i <= len(ORDINAIS):
-            incluir(f"{ORDINAIS[i - 1]} cooperada", rf"(?i:{ORDINAIS[i - 1]}\s+cooperada)", i)
-    if len(empresas) == 2:
-        incluir("cooperada", "(?i:cooperada)", 1)
-
-    # Um termo comum a duas empresas nao identifica nenhuma delas.
-    chaves = sorted((k for k, d in donos.items() if len(d) == 1),
-                    key=lambda k: -len(k.replace("sigla:", "")))
-    regex = re.compile("|".join(rf"(?P<g{n}>(?<!\w){padroes[k]}(?!\w))"
-                                for n, k in enumerate(chaves)))
-    indices = {f"g{n}": next(iter(donos[k])) for n, k in enumerate(chaves)}
-    return lambda texto: [(m.start(), indices[m.lastgroup]) for m in regex.finditer(texto)]
-
-
-def candidatos_no_texto(texto: str, buscar, total: Decimal) -> List[Dict[int, set]]:
-    """Associa valores a empresas segundo tres formas de redacao.
-
-    [0] valor antes da empresa: "R$ X da proponente e R$ Y da cooperada";
-    [1] empresa antes do valor: "a proponente investiu R$ X e a cooperada, R$ Y";
-    [2] "a proponente e a cooperada investiram, respectivamente, R$ X e R$ Y".
-    """
-    formas: List[Dict[int, set]] = [{}, {}, {}]
-    for frase in FIM_DE_FRASE.split(texto):
-        empresas = buscar(frase)
-        valores = [(m.start(), parse_decimal_br(m.group(1))) for m in VALOR_PATTERN.finditer(frase)]
-        eventos = sorted([(p, "E", i) for p, i in empresas] + [(p, "V", v) for p, v in valores],
-                         key=lambda e: e[0])
-        for (_, tipo_a, a), (_, tipo_b, b) in zip(eventos, eventos[1:]):
-            if tipo_a == "V" and tipo_b == "E":
-                formas[0].setdefault(b, set()).add(a)
-            elif tipo_a == "E" and tipo_b == "V":
-                formas[1].setdefault(a, set()).add(b)
-        if "respectivamente" in frase.lower():
-            ordem = list(dict.fromkeys(i for _, i in empresas))
-            quantias = [v for _, v in valores if v != total]
-            if len(ordem) == len(quantias):
-                for i, v in zip(ordem, quantias):
-                    formas[2].setdefault(i, set()).add(v)
-    # O total e valores zerados nao sao a parcela de uma empresa.
-    return [{i: {v for v in vs if v and v != total} for i, vs in f.items()} for f in formas]
-
-
-def combinacoes_que_fecham(candidatos: Mapping[int, set], n: int, total: Decimal) -> set:
-    """Combinacoes (um valor por empresa) cuja soma e o valor reconhecido."""
-    solucoes = set()
-
-    def tentar(i: int, escolhidos: Tuple[Decimal, ...], soma: Decimal) -> None:
-        if soma > total:
-            return
-        if i == n:
-            if soma == total:
-                solucoes.add(escolhidos)
-            return
-        for valor in candidatos.get(i, ()):
-            tentar(i + 1, escolhidos + (valor,), soma + valor)
-
-    tentar(0, (), Decimal(0))
-    return solucoes
-
-
-def ler_valores_no_texto(dados: Mapping[str, Any], empresas: Sequence[Mapping[str, str]],
-                         total: Decimal) -> Tuple[str, set]:
-    """Procura no texto a parcela de cada empresa; a soma tem de fechar o total.
-
-    Devolve o bloco usado e as combinacoes possiveis (mais de uma = ambiguo).
-    """
-    buscar = montar_buscador_empresas(empresas)
-    for bloco in BLOCOS_COM_VALORES:
-        formas = candidatos_no_texto(texto_para_busca(dados.get(bloco)), buscar, total)
-        solucoes = set()
-        for forma in formas:
-            solucoes |= combinacoes_que_fecham(forma, len(empresas), total)
-        if not solucoes:
-            # Redacao mista: parte antes e parte depois do nome da empresa.
-            juntos: Dict[int, set] = {}
-            for forma in formas:
-                for i, valores in forma.items():
-                    juntos.setdefault(i, set()).update(valores)
-            solucoes = combinacoes_que_fecham(juntos, len(empresas), total)
-        if solucoes:
-            return bloco, solucoes
-    return "", set()
-
-
-def definir_valores(dados: Mapping[str, Any], empresas: Sequence[Mapping[str, str]],
-                    total: Decimal) -> List[Decimal]:
-    """Valor da proponente e de cada cooperada, na ordem de empresas.
-
-    A fonte e o texto (primeiro a razoabilidade). Os campos valor_reconhecido_*
-    do JSON servem de conferencia, ou de fonte se o texto nao trouxer a divisao.
-    """
-    nomes = ["valor_reconhecido_proponente"] + [
-        f"valor_reconhecido_cooperada_{i}" for i in range(1, len(empresas))]
-    campos = [parse_decimal_br(display_text(dados.get(n)).replace("\xa0", " ")) for n in nomes]
-    bloco, solucoes = ler_valores_no_texto(dados, empresas, total)
-
-    def descrever(valores: Sequence[Optional[Decimal]]) -> str:
-        return "; ".join(f"{e['sigla']} = {formatar_reais(v) if v is not None else 'ausente'}"
-                         for e, v in zip(empresas, valores))
-
-    if solucoes:
-        compativeis = [s for s in solucoes
-                       if all(c is None or c == v for c, v in zip(campos, s))]
-        if len(compativeis) == 1:
-            LOGGER.info("Valores lidos no bloco %r: %s", bloco, descrever(compativeis[0]))
-            return list(compativeis[0])
-        opcoes = "\n  - ".join(f"Texto ({bloco}): {descrever(s)}" for s in sorted(solucoes))
-        if compativeis:
-            raise CooperadasError("O texto permite mais de uma divisao dos valores. Informe os "
-                                  f"campos {', '.join(nomes)} no JSON.\n  - {opcoes}")
-        raise CooperadasError("Os valores do texto divergem dos campos valor_reconhecido_* do "
-                              f"JSON. Verifique:\n  - {opcoes}\n  - Campos: {descrever(campos)}")
-
-    if all(c is not None for c in campos) and sum(campos) == total:
-        LOGGER.warning("A divisao dos valores nao foi encontrada no texto; usando os campos do "
-                       "JSON: %s", descrever(campos))
-        return list(campos)
-    raise CooperadasError(
-        "Nao foi possivel identificar o valor da proponente e de cada cooperada com soma igual "
-        f"ao valor reconhecido ({formatar_reais(total)}).\n  - Campos: {descrever(campos)}")
-
-
-def sem_glosa_ou_erro(dados: Mapping[str, Any]) -> None:
-    """Aplica a trava de lote aprovado ao JSON de projeto cooperado."""
-    projeto = {"codigo_projeto": display_text(dados.get("codigo_projeto")).strip(),
-               "recomenda": dados.get("recomenda"), "glosado": dados.get("glosado")}
-    for chave, valor in dados.items():
-        if "glosado" in normalize_key(chave) and tem_glosa(valor):
-            projeto["glosado"] = valor
-            break
-    validar_lote_aprovado({}, [projeto])
-
-
-def preparar_cooperado(dados: Mapping[str, Any]) -> Dict[str, Any]:
-    """Valida o JSON e monta os campos dos modelos de projetos cooperados."""
-    for campo in ("codigo_projeto", "empresa_proponente", "sigla"):
-        if not display_text(dados.get(campo)).strip():
-            raise CooperadasError(f"Campo {campo} ausente ou vazio no JSON.")
-    sem_glosa_ou_erro(dados)
-    cooperadas = extrair_cooperadas(dados)
-    empresas = [{"nome": display_text(dados["empresa_proponente"]).strip(),
-                 "sigla": display_text(dados["sigla"]).strip()}] + cooperadas
-    for i, empresa in enumerate(empresas):
-        LOGGER.info("%s: %s (%s)", f"Cooperada {i}" if i else "Proponente",
-                    empresa["nome"], empresa["sigla"])
-
-    total = parse_decimal_br(display_text(dados.get("valor_reconhecido")).replace("\xa0", " "))
-    if not total:
-        raise CooperadasError("Campo valor_reconhecido ausente ou invalido no JSON.")
-    pee = parse_decimal_br(display_text(dados.get("valor_recursos_pee")).replace("\xa0", " "))
-    if pee is not None and pee != total:
-        raise CooperadasError(
-            f"O valor reconhecido ({formatar_reais(total)}) difere dos recursos do PEE "
-            f"({formatar_reais(pee)}), mas o projeto esta aprovado e sem glosa.")
-    valores = definir_valores(dados, empresas, total)
-    for cooperada, valor in zip(cooperadas, valores[1:]):
-        cooperada["valor"] = formatar_reais(valor)
-
-    campos = build_global_mapping(dados, [dados])
-    campos.update({
-        "empresa_proponente": empresas[0]["nome"],
-        "sigla": empresas[0]["sigla"],
-        "valor_reconhecido_proponente": formatar_reais(valores[0]),
-        "valor_reconhecido_total": formatar_reais(total),
-        "valor_reconhecido_total_extenso": (
-            display_text(dados.get("valor_reconhecido_extenso")).strip()
-            or valor_monetario_por_extenso(total)),
-        "glosado": "R$ 0,00",
-    })
-    return {"campos": campos, "cooperadas": cooperadas}
-
-
-def listar_em_texto(itens: Sequence[str]) -> str:
-    return itens[0] if len(itens) == 1 else ", ".join(itens[:-1]) + " e " + itens[-1]
-
-
-# Nome da cooperada seguido da sigla ("Nome - SIGLA") ou do CNPJ ("Nome, CNPJ: N").
-# O trecho inteiro e repetido para cada cooperada.
-SIGLA_COOPERADA_PATTERN = re.compile(
-    r"{{\s*empresa_cooperada\s*}}(\s*[-\u2013\u2014]\s*){{\s*sigla(?:_n)?\s*}}")
-CNPJ_COOPERADA_PATTERN = re.compile(
-    r"{{\s*empresa_cooperada\s*}}(\s*,?\s*CNPJ\s*:?\s*){{\s*cnpj_n\s*}}", re.IGNORECASE)
-
-
-def substituir_nos_runs(paragraph: Paragraph, campos: Mapping[str, str],
-                        cooperadas: Sequence[Mapping[str, str]]) -> None:
-    """Substitui os campos sem alterar a formatacao (negrito) do restante do texto.
-
-    {{ sigla }} logo apos {{ empresa_cooperada }} e a sigla da cooperada, assim
-    como {{ sigla_n }}; nos demais casos, {{ sigla }} e a da proponente.
-    """
-    runs = paragraph.runs
-    texto = "".join(run.text for run in runs)
-    if "{{" not in texto:
-        return
-    normalizados = {normalize_key(k): v for k, v in campos.items()}
-    normalizados["empresa_cooperada"] = listar_em_texto([c["nome"] for c in cooperadas])
-    normalizados["sigla_n"] = listar_em_texto([c["sigla"] for c in cooperadas])
-    normalizados["cnpj_n"] = listar_em_texto([c["cnpj"] for c in cooperadas])
-    trocas: List[Tuple[int, int, str]] = []
-    for pattern, campo in ((SIGLA_COOPERADA_PATTERN, "sigla"), (CNPJ_COOPERADA_PATTERN, "cnpj")):
-        for m in pattern.finditer(texto):
-            trocas.append((m.start(), m.end(), listar_em_texto(
-                [f"{c['nome']}{m.group(1)}{c[campo]}" for c in cooperadas])))
-    for m in PLACEHOLDER_PATTERN.finditer(texto):
-        chave = normalize_key(m.group(1))
-        if chave in normalizados and not any(a <= m.start() < b for a, b, _ in trocas):
-            trocas.append((m.start(), m.end(), normalizados[chave]))
-    if any("\n" in novo for _, _, novo in trocas):
-        # Texto com varios paragrafos (sumario): cria um paragrafo por linha.
-        replace_in_paragraph(paragraph, normalizados)
-        return
-
-    inicios, posicao = [], 0
-    for run in runs:
-        inicios.append(posicao)
-        posicao += len(run.text)
-    # De tras para frente, para as posicoes anteriores continuarem validas.
-    for inicio, fim, novo in sorted(trocas, reverse=True):
-        for i in range(len(runs) - 1, -1, -1):
-            conteudo = runs[i].text
-            a = max(inicio - inicios[i], 0)
-            b = min(fim - inicios[i], len(conteudo))
-            if a >= b:
-                continue
-            comeca_aqui = inicio >= inicios[i]
-            runs[i].text = conteudo[:a] + (novo if comeca_aqui else "") + conteudo[b:]
-
-
-def preencher_paragrafos(parent: Any, campos: Mapping[str, str],
-                         cooperadas: Sequence[Mapping[str, str]]) -> None:
-    for paragraph in list(iter_paragraphs(parent)):
-        substituir_nos_runs(paragraph, campos, cooperadas)
-
-
-def manter_titulo_com_tabela(table: Table) -> None:
-    """Mantem o titulo "Tabela N: ..." na mesma pagina da tabela que o segue."""
-    paragrafos: List[Paragraph] = []
-    for p in table._tbl.itersiblings(qn("w:p"), preceding=True):
-        paragrafos.append(Paragraph(p, table._parent))
-        if paragrafos[-1].text.strip():
-            break
-    if paragrafos and normalize_label(paragrafos[-1].text).startswith("tabela"):
-        for paragraph in paragrafos:
-            paragraph.paragraph_format.keep_with_next = True
-
-
-def preencher_tabela_valores(doc: DocxDocument, dados_coop: Mapping[str, Any]) -> None:
-    """Repete a linha COOPERADA da tabela de valores, uma vez por cooperada."""
-    modelos = [(t, r) for t in doc.tables for r in t.rows
-               if row_has_placeholder(r, "empresa_cooperada")]
-    if len(modelos) != 1:
-        raise ValueError("Esperada 1 linha de cooperada na tabela de valores; "
-                         f"encontradas {len(modelos)}.")
-    table, model_row = modelos[0]
-    for cooperada in dados_coop["cooperadas"]:
-        nova = clone_row_before(table, model_row, model_row)
-        campos = dict(dados_coop["campos"])
-        campos["valor_reconhecido_cooperada"] = cooperada["valor"]
-        for cell in nova.cells:
-            preencher_paragrafos(cell, campos, [cooperada])
-    remove_row_object(table, model_row)
-    manter_tabela_na_mesma_pagina(table)
-    manter_titulo_com_tabela(table)
-
-
-def repetir_enderecamento_oficio(doc: DocxDocument, dados_coop: Mapping[str, Any]) -> None:
-    """Repete no Oficio o nome da cooperada e a linha "Cidade - Estado"."""
-    for paragraph in list(doc.paragraphs):
-        if normalize_key(paragraph.text) != "empresa_cooperada":
-            continue
-        bloco = [paragraph._p]
-        seguinte = next(paragraph._p.itersiblings(qn("w:p")), None)
-        if (seguinte is not None
-                and normalize_label(Paragraph(seguinte, paragraph._parent).text) == "cidade - estado"):
-            bloco.append(seguinte)
-        modelo = [copy.deepcopy(p) for p in bloco]
-        ultimo = bloco[-1]
-        for i, cooperada in enumerate(dados_coop["cooperadas"]):
-            atual = bloco if i == 0 else [copy.deepcopy(p) for p in modelo]
-            if i:
-                for p in atual:
-                    ultimo.addnext(p)
-                    ultimo = p
-            substituir_nos_runs(Paragraph(atual[0], paragraph._parent),
-                                dados_coop["campos"], [cooperada])
-        return
-
-
-def gerar_cooperado(dados: Mapping[str, Any], templates_dir: Path, output_dir: Path,
-                    json_path: Path, avaliador: Optional[str]) -> Dict[str, Any]:
-    """Gera NT, Oficio e Despacho de um projeto com proponente e N cooperadas."""
-    dados_coop = preparar_cooperado(dados)
-    campos, cooperadas = dados_coop["campos"], dados_coop["cooperadas"]
-    nome = identificar_avaliador(dados, json_path, avaliador)
-    LOGGER.info("Avaliador: %s", nome)
-    for campo in CAMPOS_TABELA_ANALISE:
-        if not campos.get(campo, "").strip():
-            LOGGER.warning("Campo %s ausente no JSON; celula ficara vazia.", campo)
-            campos[campo] = ""
-
-    documentos = {
-        "nota_tecnica": (NT_TEMPLATE, nome_nt, "Nota Tecnica"),
-        "oficio": (OFICIO_TEMPLATE, nome_oficio, "Oficio"),
-        "despacho": (DESPACHO_TEMPLATE, nome_despacho, "Despacho"),
-    }
-    for template, _, _ in documentos.values():
-        require_template(templates_dir / template)
-    gerados: Dict[str, Any] = {}
-    for chave, (template, nomear, descricao) in documentos.items():
-        doc = Document(templates_dir / template)
-        if chave == "oficio":
-            repetir_enderecamento_oficio(doc, dados_coop)
-        else:
-            preencher_tabela_valores(doc, dados_coop)
-        if chave == "nota_tecnica":
-            for table in doc.tables:
-                if any(row_has_placeholder(r, "sumario") for r in table.rows):
-                    permitir_quebra_texto(table, "sumario")
-                    manter_tabela_na_mesma_pagina(table)
-        for part in iter_document_parts(doc):
-            preencher_paragrafos(part, campos, cooperadas)
-        path = output_dir / nomear(campos["sigla"], nome)
-        save_checked(doc, path, descricao)
-        gerados[chave] = path
-    return gerados
-
-
-def gerar_todos(json_path: Path, templates_dir: Path, output_dir: Path,
-                avaliador: Optional[str] = None) -> Dict[str, Any]:
+def gerar_todos(json_path: Path, templates_dir: Path, output_dir: Path) -> Dict[str, Any]:
     dados = carregar_json(json_path)
-    if eh_projeto_cooperado(dados):
-        LOGGER.info("JSON carregado: %s (projeto cooperado)", json_path)
-        return gerar_cooperado(dados, templates_dir / PASTA_MODELOS_COOPERADAS,
-                               output_dir, json_path, avaliador)
     projetos = extrair_projetos(dados)
     LOGGER.info("JSON carregado: %s", json_path)
     LOGGER.info("Projetos identificados: %d", len(projetos))
-    validar_lote_aprovado(dados, projetos)
-    avaliador = identificar_avaliador(dados, json_path, avaliador)
+    avaliador = identificar_avaliador(dados, json_path)
     LOGGER.info("Avaliador: %s", avaliador)
     nt = gerar_nota_tecnica(dados, projetos, templates_dir / NT_TEMPLATE, output_dir, avaliador)
     oficio = gerar_oficio(dados, projetos, templates_dir / OFICIO_TEMPLATE, output_dir, avaliador)
@@ -1210,11 +685,6 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--templates", type=Path, default=DEFAULT_TEMPLATES_DIR)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT_DIR)
-    parser.add_argument(
-        "--avaliador", default=None,
-        help="Nome do avaliador nos nomes dos arquivos. Se omitido, e lido do JSON "
-             "ou do nome do arquivo; se nao for encontrado, o programa pergunta."
-    )
     return parser.parse_args()
 
 
@@ -1222,14 +692,11 @@ def main() -> int:
     args = parse_args()
     try:
         json_path = args.json if args.json is not None else localizar_json_consolidado(DEFAULT_DATA_DIR)
-        result = gerar_todos(json_path, args.templates, args.output, args.avaliador)
-    except (LoteNaoAprovadoError, CooperadasError) as exc:
-        LOGGER.error("%s", exc)
-        return 1
+        result = gerar_todos(json_path, args.templates, args.output)
     except Exception as exc:
         LOGGER.exception("Falha na geracao: %s", exc)
         return 1
-    LOGGER.info("Concluido: 1 NT, 1 Oficio e 1 Despacho.")
+    LOGGER.info("Concluido: 1 NT, 1 Oficio e 1 Despacho consolidado.")
     return 0
 
 
