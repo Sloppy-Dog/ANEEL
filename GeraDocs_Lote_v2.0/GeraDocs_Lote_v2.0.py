@@ -1,7 +1,13 @@
 # -*- coding: utf-8 -*-
-"""GeraDocs Lote v2.0.1.
+"""GeraDocs Lote v2.0.2.
 
-Mudancas da v2.0.1:
+Uso exclusivo para lotes em que todos os projetos estao aprovados e sem glosa.
+
+Mudancas da v2.0.2:
+1. Trava: se algum projeto nao estiver "Aprovado" ou tiver valor glosado, nenhum
+   documento e gerado e o programa lista os projetos com problema.
+
+Historico da v2.0.1:
 1. Nova opcao --avaliador para informar o nome usado nos nomes dos arquivos
    (ex.: --avaliador Sheyla). Tem prioridade sobre o JSON.
 2. Se o avaliador nao for informado nem identificado no JSON ou no nome do
@@ -84,7 +90,7 @@ try:
 except ImportError:
     num2words = None
 
-VERSAO = "2.0.1"
+VERSAO = "2.0.2"
 MAX_PROJETOS = 100
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_DATA_DIR = BASE_DIR / "data"
@@ -248,6 +254,44 @@ def extrair_projetos(dados: Mapping[str, Any]) -> List[Dict[str, Any]]:
             f"O lote contem {len(projetos)} projetos; o limite e {MAX_PROJETOS}."
         )
     return projetos
+
+
+class LoteNaoAprovadoError(ValueError):
+    """O lote tem projeto nao aprovado ou com glosa."""
+
+
+def tem_glosa(value: Any) -> bool:
+    """Indica se ha valor glosado; um texto que nao e numero conta como glosa."""
+    texto = display_text(value).replace("\xa0", " ").strip()
+    return bool(texto) and parse_decimal_br(texto) != 0
+
+
+def validar_lote_aprovado(dados: Mapping[str, Any],
+                          projetos: Sequence[Mapping[str, Any]]) -> None:
+    """Interrompe a geracao se algum projeto nao estiver aprovado ou tiver glosa.
+
+    Os modelos afirmam que todos os projetos foram aprovados, sem glosa.
+    """
+    problemas: List[str] = []
+    for projeto in projetos:
+        motivos: List[str] = []
+        recomenda = display_text(projeto.get("recomenda")).strip()
+        if not recomenda:
+            motivos.append("campo recomenda ausente ou vazio")
+        elif normalize_label(recomenda).rstrip(".") != "aprovado":
+            motivos.append(f"parecer: {recomenda}")
+        if tem_glosa(projeto.get("glosado")):
+            motivos.append(f"valor glosado: {projeto.get('glosado')}")
+        if motivos:
+            problemas.append(f"{projeto['codigo_projeto']} ({'; '.join(motivos)})")
+    if tem_glosa(dados.get("glosado_total")):
+        problemas.append(f"Total do lote (valor glosado: {dados.get('glosado_total')})")
+    if problemas:
+        raise LoteNaoAprovadoError(
+            "Nenhum documento foi gerado. Este programa aceita somente lotes com "
+            "todos os projetos aprovados e sem glosa. Verifique:\n  - "
+            + "\n  - ".join(problemas)
+        )
 
 
 def iter_paragraphs(parent: Any) -> Iterable[Paragraph]:
@@ -699,6 +743,7 @@ def gerar_todos(json_path: Path, templates_dir: Path, output_dir: Path,
     projetos = extrair_projetos(dados)
     LOGGER.info("JSON carregado: %s", json_path)
     LOGGER.info("Projetos identificados: %d", len(projetos))
+    validar_lote_aprovado(dados, projetos)
     avaliador = identificar_avaliador(dados, json_path, avaliador)
     LOGGER.info("Avaliador: %s", avaliador)
     nt = gerar_nota_tecnica(dados, projetos, templates_dir / NT_TEMPLATE, output_dir, avaliador)
@@ -728,6 +773,9 @@ def main() -> int:
     try:
         json_path = args.json if args.json is not None else localizar_json_consolidado(DEFAULT_DATA_DIR)
         result = gerar_todos(json_path, args.templates, args.output, args.avaliador)
+    except LoteNaoAprovadoError as exc:
+        LOGGER.error("%s", exc)
+        return 1
     except Exception as exc:
         LOGGER.exception("Falha na geracao: %s", exc)
         return 1
